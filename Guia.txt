@@ -23,3 +23,8 @@ Actualizaciones por internet. Instale una vez la versión 0.2.4 o posterior con 
 Clientes y Proveedores tienen directorios separados por empresa. Escriba en Buscar para filtrar los contactos. Haga doble clic para editar. El RTN es opcional y debe ser único dentro de cada directorio. Los contactos se incluyen en el respaldo.
 
 En Configuración, Buscar actualizaciones consulta la última versión disponible. Cierre la aplicación y ábrala desde el acceso directo para instalar una actualización. Cerrar sesión vuelve al selector de empresas sin reiniciar el programa.
+
+Cobranza
+Registre el cliente en Clientes. En Ventas agregue los productos, pulse Vender a crédito y seleccione al cliente. En Diario abra Cobranza, elija la venta pendiente e indique el importe recibido. Puede registrar abonos o liquidar el saldo. Efectivo aumenta Caja y Transferencia aumenta Bancos. Cada cobro reduce Cuentas por cobrar y permite imprimir un recibo interno.
+
+En Diario, Reporte de cobros, seleccione una fecha y el período diario, mensual, trimestral o anual. El trimestre corresponde a enero-marzo, abril-junio, julio-septiembre u octubre-diciembre. El informe usa la fecha de registro del pago. Filtre Solo cobranza para ver abonos y liquidaciones de créditos, Solo contado para ventas cobradas en efectivo o Todos los cobros para ver ambos. No incluye asientos manuales. Para guardar un PDF, seleccione una impresora PDF al imprimir.

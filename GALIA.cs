@@ -17,7 +17,16 @@ public class Linea {
  public string Cuenta;
  public decimal Debe,Haber;
 }
+public class Pago {
+ public int Nº;
+ public DateTime Fecha;
+ public string Cliente,Tipo,Medio;
+ public decimal Monto;
+}
 public class Operacion {
+ public string Cliente="",Medio="";
+ public decimal Credito,Abono;
+ public int VentaOrigen;
  public DateTime Fecha=DateTime.Now;
  public string Concepto,Detalle="";
  public List<Linea> Diario=new List<Linea>();
@@ -75,7 +84,39 @@ public class Datos {
  if(o.Diario.Count<2 || o.Diario.Sum(x=>x.Debe-x.Haber)!=0)throw new Exception("Revise los importes del asiento.");
  Movimientos.Add(o);
  }
- public void Venta(Dictionary<string,int> cesta){
+ public decimal Saldo(int numero){
+ var venta=Movimientos[numero-1];
+ return venta.Credito-Movimientos.Where(x=>x.VentaOrigen==numero).Sum(x=>x.Abono);
+ }
+ public void Cobrar(int numero,decimal monto,string medio){
+ var venta=Movimientos[numero-1];
+ decimal saldo=Saldo(numero);
+ if(monto<=0||monto!=Math.Round(monto,2)||monto>saldo||venta.Credito<=0)throw new Exception("Revise el monto. Saldo pendiente L "+saldo.ToString("N2"));
+ if(medio!="Efectivo"&&medio!="Transferencia")throw new Exception("Seleccione el medio de pago.");
+ var o=new Operacion{Concepto="Cobranza · Venta #"+numero+" · "+venta.Cliente,Cliente=venta.Cliente,Abono=monto,VentaOrigen=numero,Medio=medio};
+ o.Detalle=Empresa+"\nRTN "+RTN+"\nRECIBO DE COBRO\nVenta #"+numero+"\nCliente "+o.Cliente+"\n"+medio+" L "+monto.ToString("N2")+"\nSaldo pendiente L "+(saldo-monto).ToString("N2");
+ o.Mover(medio=="Efectivo"?"Caja":"Bancos",monto);o.Mover("Cuentas por cobrar",-monto);Registrar(o);
+ }
+ public static DateTime InicioPeriodo(DateTime fecha,int periodo){
+ if(periodo==0)return fecha.Date;
+ return new DateTime(fecha.Year,periodo==1?fecha.Month:periodo==2?1+3*((fecha.Month-1)/3):1,1);
+ }
+ public static DateTime FinPeriodo(DateTime inicio,int periodo){
+ return periodo==0?inicio.AddDays(1):inicio.AddMonths(periodo==1?1:periodo==2?3:12);
+ }
+ public List<Pago> Cobros(DateTime fecha,int periodo){
+ var inicio=InicioPeriodo(fecha,periodo);var fin=FinPeriodo(inicio,periodo);
+ var pagos=new List<Pago>();
+ for(int k=0;k<Movimientos.Count;k++){
+ var o=Movimientos[k];if(o.Fecha<inicio||o.Fecha>=fin)continue;
+ bool abono=o.Abono>0;
+ if(!abono&&(o.Concepto!="Venta de contado"||string.IsNullOrEmpty(o.Detalle)))continue;
+ var monto=abono?o.Abono:o.Diario.Where(l=>l.Cuenta=="Caja").Sum(l=>l.Debe);
+ if(monto>0)pagos.Add(new Pago{Nº=k+1,Fecha=o.Fecha,Cliente=abono?o.Cliente:"Venta de contado",Tipo=abono?"Cobranza #"+o.VentaOrigen:"Contado",Medio=abono?o.Medio:"Efectivo",Monto=monto});
+ }
+ return pagos.OrderBy(p=>p.Fecha).ToList();
+ }
+ public void Venta(Dictionary<string,int> cesta,Contacto cliente=null){
  var o=new Operacion{Concepto="Venta de contado",Detalle=Empresa+"\nRTN "+RTN+"\n"};
  decimal baseV=0,isv=0,costo=0;
  foreach(var par in cesta){
@@ -86,7 +127,12 @@ public class Datos {
  o.Detalle+=Texto(i,n);
  }
  o.Detalle+="Subtotal L "+baseV.ToString("N2")+"\nISV L "+isv.ToString("N2")+"\nTOTAL L "+(baseV+isv).ToString("N2");
- o.Mover("Caja",baseV+isv); o.Mover("Ventas",-baseV); o.Mover("ISV por pagar",-isv);
+ if(cliente!=null){
+ o.Cliente=cliente.Nombre+(string.IsNullOrWhiteSpace(cliente.RTN)?"":" · "+cliente.RTN);
+ o.Credito=baseV+isv;o.Concepto="Venta a crédito · "+o.Cliente;
+ o.Detalle="VENTA A CRÉDITO\nCliente "+o.Cliente+"\n"+o.Detalle;
+ }
+ o.Mover(cliente==null?"Caja":"Cuentas por cobrar",baseV+isv); o.Mover("Ventas",-baseV); o.Mover("ISV por pagar",-isv);
  o.Mover("Costo de ventas",costo);o.Mover("Inventario",-costo);
  Registrar(o);
  foreach(var par in cesta)Items.Single(x=>x.Codigo==par.Key).Stock-=par.Value;
@@ -294,7 +340,26 @@ class App:Form {
  var copia=new Dictionary<string,int>(cesta);
  Confirmar(()=>d.Venta(copia));cesta.Clear();Actualizar();scan.Focus();
  });
- Boton(v,"Imprimir última venta",()=>Imprimir(d.Movimientos.FindLastIndex(z=>z.Concepto=="Venta de contado"&&z.Detalle!="")));
+ Boton(v,"Vender a crédito",()=>{
+ if(cesta.Count==0)throw new Exception("Agregue productos a la venta.");
+ if(d.Clientes.Count==0)throw new Exception("Registre primero un cliente en Clientes.");
+ FlowLayoutPanel panel;
+ using(var f=Dialogo("Venta a crédito",250,out panel)){
+ var clientes=d.Clientes.OrderBy(x=>x.Nombre).ToList();
+ var lista=new ComboBox{Width=460,DropDownStyle=ComboBoxStyle.DropDownList};
+ foreach(var c in clientes)lista.Items.Add(c.Nombre+"   "+c.RTN+"   "+c.Telefono);
+ panel.Controls.Add(lista);panel.SetFlowBreak(lista,true);
+ var monto=Rotulo(panel,total.Text);panel.SetFlowBreak(monto,true);
+ Boton(panel,"Confirmar venta a crédito",()=>{
+ if(lista.SelectedIndex<0)throw new Exception("Seleccione el cliente.");
+ var cliente=clientes[lista.SelectedIndex];
+ Confirmar(()=>d.Venta(cesta,cliente));cesta.Clear();Actualizar();f.DialogResult=DialogResult.OK;
+ });
+ f.ShowDialog(this);
+ }
+ scan.Focus();
+ });
+ Boton(v,"Imprimir última venta",()=>Imprimir(d.Movimientos.FindLastIndex(z=>(z.Concepto=="Venta de contado"||z.Credito>0)&&z.Detalle!="")));
  v.SetFlowBreak(v.Controls[v.Controls.Count-1],true);
  total=Rotulo(v,"");total.Font=new Font("Segoe UI",15,FontStyle.Bold);total.ForeColor=verde;
  var p=Pagina("Inventario",out productos);
@@ -340,13 +405,17 @@ class App:Form {
  });
  DisenoInventario(p,new Control[]{cod,nombre,cant,costo,recargo,precio,tasa,final});
  var j=Pagina("Diario",out diario);
+ Boton(j,"Cobranza",Cobranza);
+ Boton(j,"Reporte de cobros",ReporteCobros);
+ Boton(j,"Imprimir recibo o venta",()=>{if(diario.CurrentRow!=null)Imprimir((int)diario.CurrentRow.Cells[0].Value-1);});
+ j.SetFlowBreak(j.Controls[j.Controls.Count-1],true);
  var concepto=Campo(j,"Concepto",180);var debe=Campo(j,"Debe",135);var haber=Campo(j,"Haber",135);var importe=Campo(j,"L",90);
  Boton(j,"Registrar asiento",()=>{
  var o=new Operacion{Concepto=Req(concepto)};string a=Req(debe),b=Req(haber);
  if(a.Equals(b,StringComparison.OrdinalIgnoreCase)||new[]{a,b}.Any(z=>z.Equals("Inventario",StringComparison.OrdinalIgnoreCase)))throw new Exception("Use cuentas distintas. Inventario se gestiona desde su módulo.");
  o.Mover(a,Dinero(importe));o.Mover(b,-Dinero(importe));Confirmar(()=>d.Registrar(o));importe.Clear();concepto.Clear();
  });
- Boton(j,"Imprimir venta seleccionada",()=>{if(diario.CurrentRow!=null)Imprimir((int)diario.CurrentRow.Cells[0].Value-1);});
+
  var r=Pagina("Balance de comprobación",out balance);Rotulo(r,"Saldos acumulados en lempiras · Todas las operaciones");
  DataGridView vacio;var config=Pagina("Empresa y respaldo",out vacio);vacio.Hide();
  if(activo!=null)Text+=" · "+activo.Nombre;
@@ -512,9 +581,80 @@ class App:Form {
  total.Text="Total L "+lineas.Sum(x=>x.Total).ToString("N2")+"      ISV incluido L "+lineas.Sum(x=>x.ISV).ToString("N2");
  resumen.Text=d.Empresa==""?"Mi empresa":d.Empresa;caja.Text="L "+filas.Where(x=>string.Equals(x.Cuenta,"Caja",StringComparison.OrdinalIgnoreCase)).Sum(x=>x.Debe-x.Haber).ToString("N2");valorStock.Text="L "+d.Items.Sum(x=>x.Costo*x.Stock).ToString("N2");
  }
+ void Cobranza(){
+ var pendientes=d.Movimientos.Select((o,i)=>new{Venta=o,Numero=i+1}).Where(x=>x.Venta.Credito>0&&d.Saldo(x.Numero)>0).ToList();
+ if(pendientes.Count==0){MessageBox.Show("No hay saldos pendientes. Use Vender a crédito en Ventas para registrar una cuenta por cobrar.","Cobranza");return;}
+ FlowLayoutPanel panel;
+ using(var f=Dialogo("Cobranza",375,out panel)){
+ var lista=new ComboBox{Width=470,DropDownStyle=ComboBoxStyle.DropDownList,DropDownWidth=640};
+ foreach(var x in pendientes)lista.Items.Add("#"+x.Numero+"   "+x.Venta.Fecha.ToString("dd/MM/yyyy")+"   "+x.Venta.Cliente);
+ panel.Controls.Add(lista);panel.SetFlowBreak(lista,true);
+ var saldo=Rotulo(panel,"Seleccione la venta pendiente");saldo.ForeColor=verde;panel.SetFlowBreak(saldo,true);
+ var monto=Fila(panel,"Importe a cobrar (L)");
+ var medio=new ComboBox{Width=190,DropDownStyle=ComboBoxStyle.DropDownList};
+ medio.Items.AddRange(new object[]{"Efectivo","Transferencia"});medio.SelectedIndex=0;
+ Rotulo(panel,"Medio de pago");panel.Controls.Add(medio);panel.SetFlowBreak(medio,true);
+ lista.SelectedIndexChanged+=(s,e)=>{
+ var valor=d.Saldo(pendientes[lista.SelectedIndex].Numero);
+ saldo.Text="Saldo pendiente L "+valor.ToString("N2");monto.Text=valor.ToString("F2",CultureInfo.InvariantCulture);
+ };
+ var ayuda=Rotulo(panel,"Para un abono parcial, cambie el importe.");panel.SetFlowBreak(ayuda,true);
+ Boton(panel,"Registrar cobro",()=>{
+ if(lista.SelectedIndex<0)throw new Exception("Seleccione una venta.");
+ var x=pendientes[lista.SelectedIndex];decimal valor=Dinero(monto);
+ if(valor>d.Saldo(x.Numero))throw new Exception("El importe supera el saldo pendiente.");
+ if(MessageBox.Show("¿Registrar L "+valor.ToString("N2")+" de "+x.Venta.Cliente+" por "+medio.Text+"?","Confirmar cobro",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+ Confirmar(()=>d.Cobrar(x.Numero,valor,medio.Text));f.DialogResult=DialogResult.OK;
+ });
+ if(f.ShowDialog(this)==DialogResult.OK&&MessageBox.Show("Cobro registrado. ¿Imprimir recibo?","GALIA",MessageBoxButtons.YesNo)==DialogResult.Yes)Imprimir(d.Movimientos.Count-1);
+ }
+ }
+ void ReporteCobros(){
+ using(var f=new Form{Text="GALIA | Reporte de cobros",Font=fuente,ClientSize=new Size(924,540),MinimumSize=new Size(850,460),StartPosition=FormStartPosition.CenterParent,BackColor=fondo,Padding=new Padding(16),Icon=Icon}){
+ var arriba=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,Padding=new Padding(0,0,0,8)};
+ var periodo=new ComboBox{Width=120,DropDownStyle=ComboBoxStyle.DropDownList};
+ periodo.Items.AddRange(new object[]{"Diario","Mensual","Trimestral","Anual"});periodo.SelectedIndex=0;
+ var fecha=new DateTimePicker{Format=DateTimePickerFormat.Custom,CustomFormat="dd/MM/yyyy",Width=130,MaxDate=DateTime.Today};
+ var tipo=new ComboBox{Width=175,DropDownStyle=ComboBoxStyle.DropDownList};
+ tipo.Items.AddRange(new object[]{"Todos los cobros","Solo cobranza","Solo contado"});tipo.SelectedIndex=0;
+ arriba.Controls.AddRange(new Control[]{periodo,fecha,tipo});
+ var info=new Label{Dock=DockStyle.Top,Height=46,ForeColor=azul,Font=new Font(fuente,FontStyle.Bold)};
+ var tabla=new DataGridView{Dock=DockStyle.Fill,ReadOnly=true,RowHeadersVisible=false,AllowUserToAddRows=false,AllowUserToDeleteRows=false,SelectionMode=DataGridViewSelectionMode.FullRowSelect,MultiSelect=false,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill,BackgroundColor=Color.White,BorderStyle=BorderStyle.None,ColumnHeadersHeight=36,RowTemplate={Height=34}};
+ tabla.EnableHeadersVisualStyles=false;
+ tabla.ColumnHeadersDefaultCellStyle.BackColor=Color.FromArgb(227,235,245);
+ tabla.ColumnHeadersDefaultCellStyle.ForeColor=azul;
+ tabla.DefaultCellStyle.SelectionBackColor=Color.FromArgb(220,246,241);
+ tabla.DefaultCellStyle.SelectionForeColor=verde;
+ tabla.AlternatingRowsDefaultCellStyle.BackColor=fondo;
+ tabla.CellBorderStyle=DataGridViewCellBorderStyle.SingleHorizontal;tabla.GridColor=fondo;
+ var totales=new Label{Dock=DockStyle.Bottom,Height=54,TextAlign=ContentAlignment.MiddleLeft,Font=new Font("Segoe UI",11,FontStyle.Bold),ForeColor=verde};
+ f.Controls.Add(tabla);f.Controls.Add(totales);f.Controls.Add(info);f.Controls.Add(arriba);
+ List<Pago> pagos=null;
+ Action consultar=()=>{
+ int p=periodo.SelectedIndex;var inicio=Datos.InicioPeriodo(fecha.Value,p);
+ var fin=Datos.FinPeriodo(inicio,p).AddDays(-1);
+ pagos=d.Cobros(fecha.Value,p).Where(x=>tipo.SelectedIndex==0||(tipo.SelectedIndex==1?x.Tipo!="Contado":x.Tipo=="Contado")).ToList();
+ info.Text=periodo.Text+"   ·   "+inicio.ToString("dd/MM/yyyy")+" al "+fin.ToString("dd/MM/yyyy")+"   ·   "+tipo.Text+"   ·   "+pagos.Count+(pagos.Count==1?" registro":" registros");
+ tabla.DataSource=pagos.Select(x=>new{x.Nº,Fecha=x.Fecha.ToString("dd/MM/yyyy HH:mm"),x.Cliente,x.Tipo,x.Medio,Importe=x.Monto}).ToList();
+ if(tabla.Columns.Count==6){
+ tabla.Columns[0].FillWeight=40;tabla.Columns[1].FillWeight=130;tabla.Columns[2].FillWeight=165;
+ tabla.Columns[5].DefaultCellStyle.Format="N2";tabla.Columns[5].DefaultCellStyle.Alignment=DataGridViewContentAlignment.MiddleRight;
+ }
+ decimal contado=pagos.Where(x=>x.Tipo=="Contado").Sum(x=>x.Monto),totalPagos=pagos.Sum(x=>x.Monto);
+ totales.Text="Cobranza L "+(totalPagos-contado).ToString("N2")+"      Contado L "+contado.ToString("N2")+"      Total L "+totalPagos.ToString("N2");
+ };
+ periodo.SelectedIndexChanged+=(s,e)=>consultar();fecha.ValueChanged+=(s,e)=>consultar();tipo.SelectedIndexChanged+=(s,e)=>consultar();
+ Boton(arriba,"Imprimir reporte",()=>ImprimirTexto("GALIA · REPORTE DE COBROS\n"+d.Empresa+" · RTN "+d.RTN+"\n"+info.Text+"\n\n"+string.Join("\n",pagos.Select(x=>"#"+x.Nº+"  "+x.Fecha.ToString("dd/MM/yyyy HH:mm")+"  "+x.Cliente+"  "+x.Tipo+"  "+x.Medio+"  L "+x.Monto.ToString("N2")))+"\n\n"+totales.Text));
+ Boton(arriba,"Imprimir recibo",()=>{if(tabla.CurrentRow!=null)Imprimir((int)tabla.CurrentRow.Cells[0].Value-1);});
+ consultar();f.ShowDialog(this);
+ }
+ }
  void Imprimir(int k){
- if(k<0||d.Movimientos[k].Detalle=="")throw new Exception("Seleccione una venta en el diario.");
+ if(k<0||d.Movimientos[k].Detalle=="")throw new Exception("Seleccione una venta o un cobro en el diario.");
  var o=d.Movimientos[k];string texto="GALIA · CONTROL INTERNO #"+(k+1)+"\nSIN VALOR FISCAL\n"+o.Fecha.ToString("dd/MM/yyyy HH:mm")+"\n"+o.Detalle;
+ ImprimirTexto(texto);
+ }
+ void ImprimirTexto(string texto){
  using(var doc=new PrintDocument())
  using(var dlg=new PrintDialog{Document=doc,UseEXDialog=true})
  using(var f=new Font("Arial",9)){
@@ -680,6 +820,21 @@ class App:Form {
  [STAThread] static int Main(string[] args){
  if(args.Length>0&&args[0]=="prueba"){
  try{
+ var pruebaCobro=new Datos();
+ pruebaCobro.Items.Add(new Item{Codigo="A",Producto="Artículo",Costo=50,Precio=100,Tasa=15,Stock=2});
+ var pedido=new Dictionary<string,int>{{"A",1}};
+ pruebaCobro.Venta(pedido,new Contacto{Nombre="Cliente"});
+ var fechaPrueba=new DateTime(2024,3,31,23,59,59);
+ pruebaCobro.Movimientos[0].Fecha=fechaPrueba.AddMonths(-2);
+ if(pruebaCobro.Saldo(1)!=115||pruebaCobro.Cobros(fechaPrueba,3).Count!=0)return 25;
+ pruebaCobro.Cobrar(1,15,"Efectivo");pruebaCobro.Movimientos[1].Fecha=fechaPrueba.AddMonths(-1);
+ pruebaCobro.Cobrar(1,40,"Transferencia");pruebaCobro.Movimientos[2].Fecha=fechaPrueba;
+ if(pruebaCobro.Saldo(1)!=60||pruebaCobro.Movimientos[2].Diario[0].Cuenta!="Bancos")return 26;
+ try{pruebaCobro.Cobrar(1,61,"Efectivo");return 27;}catch(Exception ex){if(!ex.Message.Contains("Saldo pendiente"))return 28;}
+ pruebaCobro.Cobrar(1,60,"Efectivo");pruebaCobro.Movimientos[3].Fecha=fechaPrueba.AddSeconds(1);
+ pruebaCobro.Venta(pedido);pruebaCobro.Movimientos[4].Fecha=new DateTime(2025,1,1);
+ if(pruebaCobro.Saldo(1)!=0||pruebaCobro.Cobros(fechaPrueba,0).Sum(x=>x.Monto)!=40||pruebaCobro.Cobros(fechaPrueba,1).Count!=1||pruebaCobro.Cobros(fechaPrueba,2).Sum(x=>x.Monto)!=55||pruebaCobro.Cobros(fechaPrueba,3).Sum(x=>x.Monto)!=115||pruebaCobro.Cobros(new DateTime(2025,1,1),0).Single().Tipo!="Contado")return 29;
+ if(pruebaCobro.Movimientos.SelectMany(o=>o.Diario).Where(l=>l.Cuenta=="Cuentas por cobrar").Sum(l=>l.Debe-l.Haber)!=0)return 30;
  var datos=new Datos();var cestaTest=new Dictionary<string,int>();
  foreach(int t in new[]{0,15,18}){var i=new Item{Codigo="00"+t,Producto="Producto "+t,Precio=10,Costo=4,Tasa=t,Stock=3};datos.Items.Add(i);cestaTest.Add(i.Codigo,2);}
  datos.Venta(cestaTest);
@@ -727,6 +882,10 @@ ui.filtro.Text="0015";if(ui.productos.Rows.Count!=1)return 21;ui.filtro.Clear();
  return 0;
  }
 }
+
+
+
+
 
 
 
