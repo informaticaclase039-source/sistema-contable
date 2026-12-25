@@ -1,0 +1,302 @@
+﻿using System;
+using System.IO;
+using System.Linq;
+using System.Collections.Generic;
+using System.Windows.Forms;
+using System.Drawing;
+using System.Drawing.Printing;
+using System.Xml.Serialization;
+using System.Globalization;
+
+[assembly:System.Reflection.AssemblyVersion("0.2.3.0")] public class Item {
+ public string Codigo,Producto;
+ public int Stock,Tasa;
+ public decimal Costo,Precio;
+}
+public class Linea {
+ public string Cuenta;
+ public decimal Debe,Haber;
+}
+public class Operacion {
+ public DateTime Fecha=DateTime.Now;
+ public string Concepto,Detalle="";
+ public List<Linea> Diario=new List<Linea>();
+ public void Mover(string cuenta,decimal valor){
+ if(valor!=0) Diario.Add(new Linea{Cuenta=cuenta,Debe=Math.Max(valor,0),Haber=Math.Max(-valor,0)});
+ }
+}
+public class Datos {
+ public string Empresa="",RTN="";
+ public List<Item> Items=new List<Item>();
+ public List<Operacion> Movimientos=new List<Operacion>();
+ public static decimal Imp(Item i,int n){return Math.Round(i.Precio*n*i.Tasa/100,2,MidpointRounding.AwayFromZero);}
+ public static string Texto(Item i,int n){
+ return i.Producto+"\n"+n+" x "+i.Precio.ToString("N2")+"   ISV "+(i.Tasa==0?"exento":i.Tasa+"%")+" L "+Imp(i,n).ToString("N2")+"\n";
+ }
+ public void Registrar(Operacion o){
+ if(o.Diario.Count<2 || o.Diario.Sum(x=>x.Debe-x.Haber)!=0)throw new Exception("Revise los importes del asiento.");
+ Movimientos.Add(o);
+ }
+ public void Venta(Dictionary<string,int> cesta){
+ var o=new Operacion{Concepto="Venta de contado",Detalle=Empresa+"\nRTN "+RTN+"\n"};
+ decimal baseV=0,isv=0,costo=0;
+ foreach(var par in cesta){
+ var i=Items.Single(x=>x.Codigo==par.Key);
+ int n=par.Value;
+ if(n<=0||i.Stock<n)throw new Exception("Existencia insuficiente para "+i.Producto);
+ baseV+=n*i.Precio; isv+=Imp(i,n); costo+=n*i.Costo;
+ o.Detalle+=Texto(i,n);
+ }
+ o.Detalle+="Subtotal L "+baseV.ToString("N2")+"\nISV L "+isv.ToString("N2")+"\nTOTAL L "+(baseV+isv).ToString("N2");
+ o.Mover("Caja",baseV+isv); o.Mover("Ventas",-baseV); o.Mover("ISV por pagar",-isv);
+ o.Mover("Costo de ventas",costo);o.Mover("Inventario",-costo);
+ Registrar(o);
+ foreach(var par in cesta)Items.Single(x=>x.Codigo==par.Key).Stock-=par.Value;
+ }
+ static XmlSerializer xml=new XmlSerializer(typeof(Datos));
+ public static Datos Leer(string file){using(var s=File.OpenRead(file))return (Datos)xml.Deserialize(s);}
+ public void Guardar(string file){
+ using(var s=File.Create(file+".tmp")){xml.Serialize(s,this);s.Flush(true);}
+ if(File.Exists(file))File.Replace(file+".tmp",file,file+".bak");else File.Move(file+".tmp",file);
+ }
+}
+class App:Form {
+ static string dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CeibaHN","Datos");
+ static string file=Path.Combine(dir,"libros.xml");
+ Datos d;
+ Dictionary<string,int> cesta=new Dictionary<string,int>();
+ TabControl tabs=new TabControl{Dock=DockStyle.Fill,Padding=new Point(20,10)};
+ DataGridView productos,diario,balance,carrito;
+ TextBox scan;
+ Label total,resumen;
+ static Font fuente=new Font("Segoe UI",10);
+ static Color verde=Color.FromArgb(0,112,96);
+ FlowLayoutPanel Pagina(string nombre,out DataGridView grid){
+ var page=new TabPage(nombre){BackColor=Color.White,Padding=new Padding(16)};
+ tabs.TabPages.Add(page);
+ var barra=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,Padding=new Padding(0,6,0,12)};
+ grid=new DataGridView{Dock=DockStyle.Fill,ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,RowHeadersVisible=false,BackgroundColor=Color.White,BorderStyle=BorderStyle.None,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill,SelectionMode=DataGridViewSelectionMode.FullRowSelect,MultiSelect=false,ColumnHeadersHeight=38,EnableHeadersVisualStyles=false};
+ grid.RowTemplate.Height=32;
+ grid.ColumnHeadersDefaultCellStyle.BackColor=Color.FromArgb(221,239,235);
+ grid.AlternatingRowsDefaultCellStyle.BackColor=Color.FromArgb(245,249,248);
+ grid.DefaultCellStyle.SelectionBackColor=verde;
+ page.Controls.Add(grid);page.Controls.Add(barra);return barra;
+ }
+ static Label Rotulo(Control p,string s){
+ var l=new Label{Text=s,AutoSize=true,Margin=new Padding(6,9,4,6)};p.Controls.Add(l);return l;
+ }
+ static TextBox Campo(Control p,string s,int w){
+ Rotulo(p,s);var t=new TextBox{Width=w,Margin=new Padding(3,6,6,4)};p.Controls.Add(t);return t;
+ }
+ static void Boton(Control p,string s,Action a){
+ var b=new Button{Text=s,AutoSize=true,FlatStyle=FlatStyle.Flat,BackColor=verde,ForeColor=Color.White,Padding=new Padding(7,2,7,2)};
+ b.Click+=(x,y)=>Intentar(a);p.Controls.Add(b);
+ }
+ static void Intentar(Action a){try{a();}catch(Exception e){MessageBox.Show(e.Message,"GALIA | Revise la operación");}}
+ void Confirmar(Action a){
+ try{a();d.Guardar(file);}catch{d=Datos.Leer(file);throw;}
+ Actualizar();
+ }
+ static bool Monto(string texto,out decimal v){
+ return decimal.TryParse(texto.Trim().Replace(',','.'),NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out v)&&v>=0&&v<=999999999&&v==Math.Round(v,2);
+ }
+ static decimal Dinero(TextBox t){
+ decimal v;if(!Monto(t.Text,out v)||v==0)throw new Exception("Ingrese un monto positivo con hasta dos decimales, sin separador de miles.");return v;
+ }
+ static int Cant(TextBox t){
+ int n;if(!int.TryParse(t.Text,out n)||n<=0)throw new Exception("Ingrese una cantidad entera positiva.");return n;
+ }
+ static string Req(TextBox t){if(t.Text.Trim()=="")throw new Exception("Complete los campos requeridos.");return t.Text.Trim();}
+ App(){
+ d=Datos.Leer(file);
+ Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);Text="GALIA 0.2.3 | Piloto · Sin emisión fiscal · RTN "+d.RTN;Font=fuente;Size=new Size(1150,730);MinimumSize=new Size(880,580);StartPosition=FormStartPosition.CenterScreen;
+ Controls.Add(tabs);
+ resumen=new Label{Dock=DockStyle.Top,Height=75,BackColor=Color.FromArgb(3,10,59),ForeColor=Color.White,TextAlign=ContentAlignment.MiddleLeft,Font=new Font("Segoe UI",13,FontStyle.Bold)};
+ Controls.Add(resumen);
+ var v=Pagina("Ventas",out carrito);
+ scan=Campo(v,"Código de barras",175);var unidades=Campo(v,"Cantidad",55);unidades.Text="1";
+ Action agregar=()=>{
+ var i=d.Items.FirstOrDefault(z=>z.Codigo==Req(scan));
+ if(i==null)throw new Exception("Código desconocido. Registre el producto en Inventario.");
+ int n=checked(Cant(unidades)+(cesta.ContainsKey(i.Codigo)?cesta[i.Codigo]:0));
+ if(n>i.Stock)throw new Exception("Disponible en inventario: "+i.Stock);
+ cesta[i.Codigo]=n;scan.Clear();unidades.Text="1";Actualizar();scan.Focus();
+ };
+ scan.KeyDown+=(x,e)=>{if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true;Intentar(agregar);scan.SelectAll();}};
+ Boton(v,"Agregar",agregar);
+ Boton(v,"Quitar línea",()=>{if(carrito.CurrentRow!=null)cesta.Remove((string)carrito.CurrentRow.Cells[0].Value);Actualizar();scan.Focus();});
+ Boton(v,"Cobrar en efectivo",()=>{
+ if(cesta.Count==0)return;
+ if(MessageBox.Show(total.Text+"\n¿Registrar el cobro?","Venta interna",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+ var copia=new Dictionary<string,int>(cesta);
+ Confirmar(()=>d.Venta(copia));cesta.Clear();Actualizar();scan.Focus();
+ });
+ Boton(v,"Imprimir última venta",()=>Imprimir(d.Movimientos.FindLastIndex(z=>z.Concepto=="Venta de contado"&&z.Detalle!="")));
+ v.SetFlowBreak(v.Controls[v.Controls.Count-1],true);
+ total=Rotulo(v,"");total.Font=new Font("Segoe UI",15,FontStyle.Bold);total.ForeColor=verde;
+ var p=Pagina("Inventario",out productos);
+ var cod=Campo(p,"Código",145);var nombre=Campo(p,"Producto",190);var cant=Campo(p,"Unidades",60);
+ var costo=Campo(p,"Costo unitario",90);p.SetFlowBreak(costo,true);
+ var recargo=Campo(p,"Ganancia sobre costo (%)",70);
+ var precio=Campo(p,"Precio sin ISV",100);
+ costo.Name="costo";recargo.Name="recargo";precio.Name="precio";
+ Rotulo(p,"ISV");var tasa=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=95,Name="tasa"};tasa.Items.AddRange(new object[]{"15%","18%","Exento"});p.Controls.Add(tasa);
+ var final=Rotulo(p,"");final.Name="final";final.ForeColor=verde;p.SetFlowBreak(final,true);
+ int[] tasas={15,18,0};
+ Action mostrar=()=>{
+ final.Text="Precio final —";
+ if(tasa.SelectedIndex<0)return;
+ decimal valor;
+ if(!Monto(precio.Text,out valor)||valor==0)return;
+ var producto=new Item{Precio=valor,Tasa=tasas[tasa.SelectedIndex]};
+ final.Text="Precio final L "+(valor+Datos.Imp(producto,1)).ToString("N2");
+ };
+ Action calcular=()=>{
+ bool automatico=recargo.Text.Trim()!="";
+ if(!automatico){if(precio.ReadOnly)precio.Clear();precio.ReadOnly=false;return;}
+ precio.ReadOnly=true;
+ decimal baseCosto,porcentaje;
+ if(!Monto(recargo.Text,out porcentaje)||!Monto(costo.Text,out baseCosto)||baseCosto==0){precio.Clear();return;}
+ decimal venta=Math.Round(baseCosto*(1+porcentaje/100m),2,MidpointRounding.AwayFromZero);
+ precio.Text=venta>999999999?"":venta.ToString("F2",CultureInfo.InvariantCulture);
+ };
+ costo.TextChanged+=(x,y)=>calcular();recargo.TextChanged+=(x,y)=>calcular();
+ precio.TextChanged+=(x,y)=>mostrar();tasa.SelectedIndexChanged+=(x,y)=>mostrar();mostrar();
+ Boton(p,"Alta inicial contra capital",()=>{
+ if(precio.ReadOnly&&precio.Text=="")throw new Exception("Revise el costo y la ganancia. Use un porcentaje no negativo con hasta dos decimales o déjelo vacío para ingresar el precio manualmente.");if(tasa.SelectedIndex<0)throw new Exception("Seleccione el tratamiento del ISV.");
+ var i=new Item{Codigo=Req(cod),Producto=Req(nombre),Stock=Cant(cant),Costo=Dinero(costo),Precio=Dinero(precio),Tasa=tasas[tasa.SelectedIndex]};
+ if(d.Items.Any(z=>z.Codigo==i.Codigo))throw new Exception("Código existente.");
+ Confirmar(()=>{d.Items.Add(i);Entrada(i,i.Stock,"Capital");});
+ recargo.Clear();cod.Clear();nombre.Clear();costo.Clear();precio.Clear();cant.Clear();tasa.SelectedIndex=-1;
+ });
+ Boton(p,"Comprar por código y unidades",()=>{
+ var i=d.Items.FirstOrDefault(z=>z.Codigo==Req(cod));if(i==null)throw new Exception("Ingrese un código registrado.");
+ int n=Cant(cant);
+ if(MessageBox.Show("Compra en efectivo sin crédito fiscal de "+n+" × "+i.Producto+" por L "+(i.Costo*n).ToString("N2")+" al costo registrado. ¿Continuar?","Compra",MessageBoxButtons.YesNo)==DialogResult.Yes)
+ Confirmar(()=>{i.Stock=checked(i.Stock+n);Entrada(i,n,"Caja");});
+ });
+ var j=Pagina("Diario",out diario);
+ var concepto=Campo(j,"Concepto",180);var debe=Campo(j,"Debe",135);var haber=Campo(j,"Haber",135);var importe=Campo(j,"L",90);
+ Boton(j,"Registrar asiento",()=>{
+ var o=new Operacion{Concepto=Req(concepto)};string a=Req(debe),b=Req(haber);
+ if(a.Equals(b,StringComparison.OrdinalIgnoreCase)||new[]{a,b}.Any(z=>z.Equals("Inventario",StringComparison.OrdinalIgnoreCase)))throw new Exception("Use cuentas distintas. Inventario se gestiona desde su módulo.");
+ o.Mover(a,Dinero(importe));o.Mover(b,-Dinero(importe));Confirmar(()=>d.Registrar(o));importe.Clear();concepto.Clear();
+ });
+ Boton(j,"Imprimir venta seleccionada",()=>{if(diario.CurrentRow!=null)Imprimir((int)diario.CurrentRow.Cells[0].Value-1);});
+ var r=Pagina("Balance de comprobación",out balance);Rotulo(r,"Saldos acumulados en lempiras · Todas las operaciones");
+ DataGridView vacio;var config=Pagina("Empresa y respaldo",out vacio);vacio.Hide();
+ var empresa=Campo(config,"Empresa",270);empresa.Text=d.Empresa;var rtn=Campo(config,"RTN",160);rtn.Text=d.RTN;rtn.ReadOnly=d.RTN.Length==14;
+ Boton(config,"Guardar",()=>{
+ if(!System.Text.RegularExpressions.Regex.IsMatch(rtn.Text,"^[0-9]{14}$"))throw new Exception("Ingrese 14 dígitos de RTN.");
+ Confirmar(()=>{d.Empresa=Req(empresa);d.RTN=rtn.Text;});rtn.ReadOnly=true;
+ });
+ Boton(config,"Crear respaldo",()=>{using(var s=new SaveFileDialog{Filter="Libros XML|*.xml",FileName="GALIA-"+d.RTN+"-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".xml"})if(s.ShowDialog()==DialogResult.OK)File.Copy(file,s.FileName,false);});
+ Rotulo(config,"Uso interno · No emite facturas fiscales. Datos locales en "+file);
+ Actualizar();if(d.Empresa=="")tabs.SelectedIndex=4;
+ tabs.SelectedIndexChanged+=(s,e)=>{if(tabs.SelectedIndex==0)scan.Focus();};
+ }
+ void Entrada(Item i,int n,string contra){
+ var o=new Operacion{Concepto=(contra=="Caja"?"Compra ":"Apertura ")+n+" × "+i.Producto};
+ o.Mover("Inventario",i.Costo*n);o.Mover(contra,-i.Costo*n);d.Registrar(o);
+ }
+ void Actualizar(){
+ var filas=d.Movimientos.SelectMany((o,k)=>o.Diario.Select(l=>new{Nº=k+1,o.Fecha,o.Concepto,l.Cuenta,l.Debe,l.Haber})).ToList();
+ diario.DataSource=filas.OrderByDescending(z=>z.Nº).ToList();
+ balance.DataSource=filas.GroupBy(z=>z.Cuenta,StringComparer.OrdinalIgnoreCase).Select(g=>new{Cuenta=g.Key,Debe=g.Sum(x=>x.Debe),Haber=g.Sum(x=>x.Haber),Deudor=Math.Max(0,g.Sum(x=>x.Debe-x.Haber)),Acreedor=Math.Max(0,g.Sum(x=>x.Haber-x.Debe))}).ToList();
+ productos.DataSource=d.Items.Select(i=>new{i.Codigo,i.Producto,i.Stock,i.Costo,i.Precio,ISV=i.Tasa==0?"Exento":i.Tasa+"%"}).ToList();
+ var lineas=d.Items.Where(i=>cesta.ContainsKey(i.Codigo)).Select(i=>new{i.Codigo,i.Producto,Unidades=cesta[i.Codigo],i.Precio,ISV=Datos.Imp(i,cesta[i.Codigo]),Total=i.Precio*cesta[i.Codigo]+Datos.Imp(i,cesta[i.Codigo])}).ToList();
+ carrito.DataSource=lineas;
+ foreach(var grid in new[]{productos,diario,balance,carrito})foreach(DataGridViewColumn c in grid.Columns)if(c.ValueType==typeof(decimal)){c.DefaultCellStyle.Format="N2";c.DefaultCellStyle.Alignment=DataGridViewContentAlignment.MiddleRight;}
+ total.Text="Total L "+lineas.Sum(x=>x.Total).ToString("N2")+"      ISV incluido L "+lineas.Sum(x=>x.ISV).ToString("N2");
+ resumen.Text="    GALIA    /    "+(d.Empresa==""?"Mi empresa":d.Empresa)+"      ·      Caja L "+filas.Where(x=>string.Equals(x.Cuenta,"Caja",StringComparison.OrdinalIgnoreCase)).Sum(x=>x.Debe-x.Haber).ToString("N2")+"      ·      Inventario L "+d.Items.Sum(x=>x.Costo*x.Stock).ToString("N2");
+ }
+ void Imprimir(int k){
+ if(k<0||d.Movimientos[k].Detalle=="")throw new Exception("Seleccione una venta en el diario.");
+ var o=d.Movimientos[k];string texto="GALIA · CONTROL INTERNO #"+(k+1)+"\nSIN VALOR FISCAL\n"+o.Fecha.ToString("dd/MM/yyyy HH:mm")+"\n"+o.Detalle;
+ using(var doc=new PrintDocument())
+ using(var dlg=new PrintDialog{Document=doc,UseEXDialog=true})
+ using(var f=new Font("Arial",9)){
+ if(dlg.ShowDialog()!=DialogResult.OK)return;
+ doc.PrintPage+=(s,e)=>{
+ var area=new RectangleF(5,5,e.PageSettings.PrintableArea.Width-10,e.PageSettings.PrintableArea.Height-10);
+ int n,lineas;e.Graphics.MeasureString(texto,f,area.Size,StringFormat.GenericDefault,out n,out lineas);
+ if(n<=0)throw new Exception("Revise el tamaño del papel.");
+ e.Graphics.DrawString(texto.Substring(0,n),f,Brushes.Black,area);
+ texto=texto.Substring(n);e.HasMorePages=texto.Length>0;
+ };doc.Print();
+ }
+ }
+ static string Libro(string raiz,string id){
+ if(!System.Text.RegularExpressions.Regex.IsMatch(id,@"\A[0-9]{14}\z"))throw new Exception("El RTN debe tener 14 dígitos.");
+ return Path.Combine(raiz,id,"libros.xml");
+ }
+ static bool Elegir(){
+ using(var f=new Form{Text="GALIA 0.2.3 | Piloto para MIPYMES",ClientSize=new Size(570,365),StartPosition=FormStartPosition.CenterScreen,Font=fuente,BackColor=Color.White,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false}){
+ f.Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);f.Controls.Add(new PictureBox{Image=f.Icon.ToBitmap(),Left=22,Top=12,Width=40,Height=40,SizeMode=PictureBoxSizeMode.Zoom});var lista=new ListBox{Left=22,Top=60,Width=520,Height=155};
+ var rutas=new List<string>();
+ var todas=new List<string>{file};
+ foreach(string carpeta in Directory.GetDirectories(dir)){
+ string id=Path.GetFileName(carpeta);
+ if(System.Text.RegularExpressions.Regex.IsMatch(id,@"^[0-9]{14}$"))todas.Add(Libro(dir,id));
+ }
+ foreach(string ruta in todas){
+ if(!File.Exists(ruta))continue;
+ string titulo;
+ try{var datos=Datos.Leer(ruta);titulo=datos.RTN+"   "+datos.Empresa;if(titulo.Trim()=="")titulo="Empresa original sin configurar";}
+ catch{titulo="Revisar archivo "+ruta;}
+ rutas.Add(ruta);lista.Items.Add(titulo);
+ }
+ f.Controls.Add(new Label{Text="GALIA   /   Seleccione una empresa",Left=72,Top=18,AutoSize=true,ForeColor=verde,Font=new Font("Segoe UI",15,FontStyle.Bold)});
+ f.Controls.Add(lista);
+ var panel=new FlowLayoutPanel{Left=18,Top=215,Width=540,Height=140};f.Controls.Add(panel);
+ Action abrir=()=>{if(lista.SelectedIndex<0)throw new Exception("Seleccione una empresa o cree una nueva.");file=rutas[lista.SelectedIndex];f.DialogResult=DialogResult.OK;};
+ Boton(panel,"Abrir empresa",abrir);lista.DoubleClick+=(s,e)=>Intentar(abrir);
+ panel.SetFlowBreak(panel.Controls[0],true);
+ var idNuevo=Campo(panel,"Nuevo RTN",165);
+ Boton(panel,"Crear empresa",()=>{
+ string id=Req(idNuevo);string nueva=Libro(dir,id);
+ if(File.Exists(nueva)|| (File.Exists(file)&&Datos.Leer(file).RTN==id))throw new Exception("Este RTN ya existe.");
+ if(MessageBox.Show("¿Crear empresa con RTN "+id+"? El RTN quedará fijo.","Confirmar",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+ Directory.CreateDirectory(Path.GetDirectoryName(nueva));
+ using(var l=File.Open(nueva+".lock",FileMode.OpenOrCreate,FileAccess.Write,FileShare.None)){
+ if(File.Exists(nueva))throw new Exception("La empresa ya existe.");
+ new Datos{RTN=id}.Guardar(nueva);
+ }
+ file=nueva;f.DialogResult=DialogResult.OK;
+ });
+ Rotulo(panel,"Uso interno sin emisión fiscal. Reinicie para cambiar de empresa.");
+ if(lista.Items.Count>0)lista.SelectedIndex=0;
+ return f.ShowDialog()==DialogResult.OK;
+ }
+ }
+ [STAThread] static int Main(string[] args){
+ if(args.Length>0&&args[0]=="prueba"){
+ try{
+ var datos=new Datos();var cestaTest=new Dictionary<string,int>();
+ foreach(int t in new[]{0,15,18}){var i=new Item{Codigo="00"+t,Precio=10,Costo=4,Tasa=t,Stock=3};datos.Items.Add(i);cestaTest.Add(i.Codigo,2);}
+ datos.Venta(cestaTest);
+ if(datos.Movimientos[0].Diario[0].Debe!=66.60m||datos.Movimientos[0].Diario[3].Debe!=24)return 2;
+ try{datos.Venta(cestaTest);return 3;}catch(InvalidOperationException){return 4;}catch(Exception e){if(!e.Message.StartsWith("Existencia"))return 5;}
+ var raiz=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString());var path=Libro(raiz,"00000000000001");var otro=Libro(raiz,"00000000000002");Directory.CreateDirectory(Path.GetDirectoryName(path));Directory.CreateDirectory(Path.GetDirectoryName(otro));new Datos().Guardar(otro);datos.Guardar(path);datos.Guardar(path);
+ if(Datos.Leer(otro).Items.Count!=0)return 9;File.Delete(otro);var rec=Datos.Leer(path);file=path;Application.EnableVisualStyles();using(var ui=new App()){var handle=ui.Handle;foreach(TabPage page in ui.tabs.TabPages){ui.tabs.SelectedTab=page;var h=page.Handle;}var c=ui.Controls.Find("costo",true)[0];var r=ui.Controls.Find("recargo",true)[0];var pr=(TextBox)ui.Controls.Find("precio",true)[0];var t=(ComboBox)ui.Controls.Find("tasa",true)[0];var f=ui.Controls.Find("final",true)[0];
+c.Text="100";r.Text="30";t.SelectedIndex=0;
+if(!pr.ReadOnly||pr.Text!="130.00"||!f.Text.EndsWith(149.50m.ToString("N2")))return 10;
+t.SelectedIndex=1;if(!f.Text.EndsWith(153.40m.ToString("N2")))return 11;
+t.SelectedIndex=2;c.Text="10,05";r.Text="10";if(pr.Text!="11.06"||!f.Text.EndsWith(11.06m.ToString("N2")))return 12;
+r.Text="-1";if(pr.Text!="")return 13;
+r.Text="0";if(pr.Text!="10.05")return 14;
+r.Text="";pr.Text="20";c.Text="12";if(pr.ReadOnly||pr.Text!="20")return 15;
+ui.cesta.Add("0015",1);ui.Actualizar();if(ui.carrito.DataSource==null||ui.tabs.TabCount!=5)return 8;}File.Delete(path);File.Delete(path+".bak");Directory.Delete(Path.GetDirectoryName(path));Directory.Delete(Path.GetDirectoryName(otro));Directory.Delete(raiz);
+ return rec.Items.All(i=>i.Stock==1)&&rec.Movimientos.Count==1?0:6;
+ }catch{return 7;}
+ }
+ CultureInfo.CurrentCulture=CultureInfo.GetCultureInfo("es-HN");
+ Application.EnableVisualStyles();
+ try{Directory.CreateDirectory(dir);if(!Elegir())return 0;
+ using(var bloqueo=File.Open(file+".lock",FileMode.OpenOrCreate,FileAccess.Write,FileShare.None)){
+ if(!File.Exists(file))throw new IOException("No se encontró el libro seleccionado.");
+ Application.Run(new App());}
+ }catch(Exception e){MessageBox.Show(e.Message,"GALIA | Compruebe si ya está abierto");return 1;}
+ return 0;
+ }
+}
