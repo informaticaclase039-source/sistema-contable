@@ -8,7 +8,7 @@ using System.Drawing.Printing;
 using System.Xml.Serialization;
 using System.Globalization;
 
-[assembly:System.Reflection.AssemblyVersion("0.2.3.0")] public class Item {
+[assembly:System.Reflection.AssemblyVersion("0.2.4.0")] public class Item {
  public string Codigo,Producto;
  public int Stock,Tasa;
  public decimal Costo,Precio;
@@ -109,7 +109,7 @@ class App:Form {
  static string Req(TextBox t){if(t.Text.Trim()=="")throw new Exception("Complete los campos requeridos.");return t.Text.Trim();}
  App(){
  d=Datos.Leer(file);
- Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);Text="GALIA 0.2.3 | Piloto · Sin emisión fiscal · RTN "+d.RTN;Font=fuente;Size=new Size(1150,730);MinimumSize=new Size(880,580);StartPosition=FormStartPosition.CenterScreen;
+ Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);Text="GALIA 0.2.4 | Piloto · Sin emisión fiscal · RTN "+d.RTN;Font=fuente;Size=new Size(1150,730);MinimumSize=new Size(880,580);StartPosition=FormStartPosition.CenterScreen;
  Controls.Add(tabs);
  resumen=new Label{Dock=DockStyle.Top,Height=75,BackColor=Color.FromArgb(3,10,59),ForeColor=Color.White,TextAlign=ContentAlignment.MiddleLeft,Font=new Font("Segoe UI",13,FontStyle.Bold)};
  Controls.Add(resumen);
@@ -231,7 +231,7 @@ class App:Form {
  return Path.Combine(raiz,id,"libros.xml");
  }
  static bool Elegir(){
- using(var f=new Form{Text="GALIA 0.2.3 | Piloto para MIPYMES",ClientSize=new Size(570,365),StartPosition=FormStartPosition.CenterScreen,Font=fuente,BackColor=Color.White,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false}){
+ using(var f=new Form{Text="GALIA 0.2.4 | Piloto para MIPYMES",ClientSize=new Size(570,365),StartPosition=FormStartPosition.CenterScreen,Font=fuente,BackColor=Color.White,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false}){
  f.Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);f.Controls.Add(new PictureBox{Image=f.Icon.ToBitmap(),Left=22,Top=12,Width=40,Height=40,SizeMode=PictureBoxSizeMode.Zoom});var lista=new ListBox{Left=22,Top=60,Width=520,Height=155};
  var rutas=new List<string>();
  var todas=new List<string>{file};
@@ -300,3 +300,4 @@ ui.cesta.Add("0015",1);ui.Actualizar();if(ui.carrito.DataSource==null||ui.tabs.T
  return 0;
  }
 }
+
