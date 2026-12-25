@@ -23,7 +23,17 @@ public class Pago {
  public string Cliente,Tipo,Medio;
  public decimal Monto;
 }
+public class MovimientoStock {
+ public string Codigo,Producto,Motivo,Usuario;
+ public int Cambio,Saldo;
+ public decimal Costo;
+ public MovimientoStock(){}
+ public MovimientoStock(Item i,int cambio,int saldo,string motivo,string usuario){
+ Codigo=i.Codigo;Producto=i.Producto;Cambio=cambio;Saldo=saldo;Costo=i.Costo;Motivo=motivo;Usuario=usuario;
+ }
+}
 public class Operacion {
+ public List<MovimientoStock> Existencias=new List<MovimientoStock>();
  public string Cliente="",Medio="";
  public decimal Credito,Abono;
  public int VentaOrigen;
@@ -116,7 +126,19 @@ public class Datos {
  }
  return pagos.OrderBy(p=>p.Fecha).ToList();
  }
- public void Venta(Dictionary<string,int> cesta,Contacto cliente=null){
+ public void AjustarStock(string codigo,int unidades,bool entrada,string motivo,string usuario,int reservado=0){
+ var i=Items.Single(x=>x.Codigo==codigo);
+ if(unidades<=0||string.IsNullOrWhiteSpace(motivo))throw new Exception("Indique unidades positivas y el motivo.");
+ if(!entrada&&unidades>i.Stock-reservado)throw new Exception("Existencia insuficiente. Disponible: "+i.Stock);
+ int cambio=entrada?unidades:-unidades;
+ int saldo=checked(i.Stock+cambio);
+ var o=new Operacion{Concepto=(entrada?"Entrada":"Salida")+" · "+unidades+" × "+i.Producto+" · "+motivo};
+ o.Existencias.Add(new MovimientoStock(i,cambio,saldo,motivo,usuario));
+ o.Mover("Inventario",cambio*i.Costo);
+ o.Mover(entrada?"Sobrantes de inventario":"Pérdidas de inventario",-cambio*i.Costo);
+ Registrar(o);i.Stock=saldo;
+ }
+ public void Venta(Dictionary<string,int> cesta,Contacto cliente=null,string usuario=""){
  var o=new Operacion{Concepto="Venta de contado",Detalle=Empresa+"\nRTN "+RTN+"\n"};
  decimal baseV=0,isv=0,costo=0;
  foreach(var par in cesta){
@@ -124,6 +146,7 @@ public class Datos {
  int n=par.Value;
  if(n<=0||i.Stock<n)throw new Exception("Existencia insuficiente para "+i.Producto);
  baseV+=n*i.Precio; isv+=Imp(i,n); costo+=n*i.Costo;
+ o.Existencias.Add(new MovimientoStock(i,-n,i.Stock-n,cliente==null?"Venta de contado":"Venta a crédito",usuario));
  o.Detalle+=Texto(i,n);
  }
  o.Detalle+="Subtotal L "+baseV.ToString("N2")+"\nISV L "+isv.ToString("N2")+"\nTOTAL L "+(baseV+isv).ToString("N2");
@@ -240,7 +263,15 @@ class App:Form {
  bloque.Controls.Add(l);campos.Controls.Add(bloque,i%4,i/4);
  }
  var encabezado=new Panel{Dock=DockStyle.Top,Height=48};
- TextoUI(encabezado,"Registro de productos",16,7,300,34,13,azul,true);
+ TextoUI(encabezado,"Registro de productos",16,7,238,34,13,azul,true);
+ var movimientos=new FlowLayoutPanel{Width=368,Height=48,Top=1,Left=encabezado.Width-374,Anchor=AnchorStyles.Top|AnchorStyles.Right};
+ Boton(movimientos,"+ Entrada",()=>AjusteUI(true));
+ Boton(movimientos,"− Salida",()=>AjusteUI(false));
+ Boton(movimientos,"Historial",HistorialStock);
+ foreach(Button boton in movimientos.Controls){boton.AutoSize=false;boton.Size=new Size(114,38);boton.Padding=Padding.Empty;}
+ movimientos.Controls[1].BackColor=Color.FromArgb(166,62,46);
+ movimientos.Controls[2].BackColor=azul;
+ encabezado.Controls.Add(movimientos);
  var acciones=new FlowLayoutPanel{Dock=DockStyle.Top,Height=60,Padding=new Padding(15,6,0,0)};
  botones[0].Text="Registrar producto";botones[1].Text="Registrar compra";foreach(var btn in botones)btn.Size=btn.PreferredSize;
  botones[1].BackColor=Color.FromArgb(224,243,240);botones[1].ForeColor=verde;
@@ -317,7 +348,9 @@ class App:Form {
  int n;if(!int.TryParse(t.Text,out n)||n<=0)throw new Exception("Ingrese una cantidad entera positiva.");return n;
  }
  static string Req(TextBox t){if(t.Text.Trim()=="")throw new Exception("Complete los campos requeridos.");return t.Text.Trim();}
+ string operador;
  App(Usuario activo=null){
+ operador=activo==null?"Prueba":activo.Nombre;
  d=Datos.Leer(file);
  Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);Text="GALIA 0.2.4 | Piloto · Sin emisión fiscal · RTN "+d.RTN;Font=fuente;Size=new Size(1150,730);MinimumSize=new Size(920,640);StartPosition=FormStartPosition.CenterScreen;
  Controls.Add(tabs);
@@ -338,7 +371,7 @@ class App:Form {
  if(cesta.Count==0)return;
  if(MessageBox.Show(total.Text+"\n¿Registrar el cobro?","Venta interna",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
  var copia=new Dictionary<string,int>(cesta);
- Confirmar(()=>d.Venta(copia));cesta.Clear();Actualizar();scan.Focus();
+ Confirmar(()=>d.Venta(copia,null,operador));cesta.Clear();Actualizar();scan.Focus();
  });
  Boton(v,"Vender a crédito",()=>{
  if(cesta.Count==0)throw new Exception("Agregue productos a la venta.");
@@ -353,7 +386,7 @@ class App:Form {
  Boton(panel,"Confirmar venta a crédito",()=>{
  if(lista.SelectedIndex<0)throw new Exception("Seleccione el cliente.");
  var cliente=clientes[lista.SelectedIndex];
- Confirmar(()=>d.Venta(cesta,cliente));cesta.Clear();Actualizar();f.DialogResult=DialogResult.OK;
+ Confirmar(()=>d.Venta(cesta,cliente,operador));cesta.Clear();Actualizar();f.DialogResult=DialogResult.OK;
  });
  f.ShowDialog(this);
  }
@@ -566,8 +599,76 @@ class App:Form {
  });
  columnas.Resize+=(s,e)=>{foreach(Control c in columnas.Controls)c.Width=Math.Max(610,columnas.ClientSize.Width-22);};
  }
+ void AjusteUI(bool entrada){
+ if(d.Items.Count==0)throw new Exception("Registre primero un producto.");
+ string tipo=entrada?"Entrada":"Salida";
+ FlowLayoutPanel panel;
+ using(var f=Dialogo(tipo+" de inventario",440,out panel)){
+ var productosOrdenados=d.Items.OrderBy(x=>x.Producto).ToArray();
+ var lista=new ComboBox{Width=465,DropDownStyle=ComboBoxStyle.DropDownList,DropDownWidth=570};
+ foreach(var x in productosOrdenados)lista.Items.Add(x.Codigo+"   ·   "+x.Producto);
+ panel.Controls.Add(lista);panel.SetFlowBreak(lista,true);
+ var stock=Rotulo(panel,"Seleccione el producto");panel.SetFlowBreak(stock,true);
+ var unidades=Fila(panel,"Unidades");unidades.Text="1";
+ var motivo=Fila(panel,"Motivo");motivo.MaxLength=140;
+ var previo=Rotulo(panel,"");previo.ForeColor=verde;panel.SetFlowBreak(previo,true);
+ var cuenta=Rotulo(panel,entrada?"Ajuste por sobrante. Para compras use Registrar compra.":"Ajuste por pérdida o merma. Para ventas use Ventas.");
+ panel.SetFlowBreak(cuenta,true);
+ Action refrescar=()=>{
+ if(lista.SelectedIndex<0)return;
+ var i=productosOrdenados[lista.SelectedIndex];
+ stock.Text="Existencia actual: "+i.Stock+"    ·    Costo unitario L "+i.Costo.ToString("N2");
+ int n;
+ if(!int.TryParse(unidades.Text,out n)||n<=0){previo.Text="Ingrese unidades enteras positivas.";return;}
+ long saldo=(long)i.Stock+(entrada?n:-n);
+ previo.Text=saldo<0?"Existencia insuficiente.":saldo>int.MaxValue?"Cantidad demasiado alta.":"Saldo final: "+saldo+" unidades    ·    Valor L "+(i.Costo*n).ToString("N2");
+ };
+ lista.SelectedIndexChanged+=(s,e)=>refrescar();unidades.TextChanged+=(s,e)=>refrescar();
+ if(productos.CurrentRow!=null)lista.SelectedIndex=Array.FindIndex(productosOrdenados,i=>i.Codigo==(string)productos.CurrentRow.Cells[0].Value);
+ Boton(panel,"Registrar "+tipo.ToLower(),()=>{
+ if(lista.SelectedIndex<0)throw new Exception("Seleccione un producto.");
+ var i=productosOrdenados[lista.SelectedIndex];int n=Cant(unidades);string detalle=Req(motivo);
+ int reservado;cesta.TryGetValue(i.Codigo,out reservado);
+ if(!entrada&&n>i.Stock-reservado)throw new Exception("Disponible para salida: "+(i.Stock-reservado)+". En venta pendiente: "+reservado+".");
+ if(entrada&&n>int.MaxValue-i.Stock)throw new Exception("Cantidad demasiado alta.");
+ if(MessageBox.Show(tipo+" de "+n+" × "+i.Producto+"\n"+detalle+"\n"+previo.Text+"\n¿Confirmar movimiento?", "GALIA",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+ Confirmar(()=>d.AjustarStock(i.Codigo,n,entrada,detalle,operador,reservado));
+ f.DialogResult=DialogResult.OK;
+ });
+ f.ShowDialog(this);
+ }
+ }
+ void HistorialStock(){
+ using(var f=new Form{Text="GALIA | Historial de inventario",Font=fuente,ClientSize=new Size(1030,525),MinimumSize=new Size(800,430),StartPosition=FormStartPosition.CenterParent,BackColor=fondo,Padding=new Padding(16),Icon=Icon}){
+ var barra=new FlowLayoutPanel{Dock=DockStyle.Top,Height=58};
+ var buscar=Campo(barra,"Buscar",245);
+ var tipo=new ComboBox{Width=153,DropDownStyle=ComboBoxStyle.DropDownList,Margin=new Padding(6)};
+ tipo.Items.AddRange(new object[]{"Todos","Entradas","Salidas"});tipo.SelectedIndex=0;barra.Controls.Add(tipo);
+ var resumenStock=new Label{Dock=DockStyle.Bottom,Height=45,ForeColor=verde,Font=new Font(fuente,FontStyle.Bold),TextAlign=ContentAlignment.MiddleLeft};
+ var tabla=new DataGridView{Dock=DockStyle.Fill,ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,RowHeadersVisible=false,BackgroundColor=Color.White,BorderStyle=BorderStyle.None,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.DisplayedCells,SelectionMode=DataGridViewSelectionMode.FullRowSelect,MultiSelect=false,ColumnHeadersHeight=38,EnableHeadersVisualStyles=false,RowTemplate={Height=36}};
+ tabla.ColumnHeadersDefaultCellStyle.BackColor=Color.FromArgb(227,235,245);
+ tabla.DefaultCellStyle.SelectionBackColor=Color.FromArgb(220,246,241);tabla.DefaultCellStyle.SelectionForeColor=verde;
+ tabla.AlternatingRowsDefaultCellStyle.BackColor=fondo;
+ f.Controls.Add(tabla);f.Controls.Add(barra);f.Controls.Add(resumenStock);
+ var registros=d.Movimientos.SelectMany((o,k)=>o.Existencias.Select(m=>new{Nº=k+1,o.Fecha,Movimiento=m})).Reverse().ToList();
+ string impresion="";
+ Action listar=()=>{
+ string q=buscar.Text.Trim();
+ var filas=registros.Where(x=>{
+ var m=x.Movimiento;
+ return (tipo.SelectedIndex==0||(tipo.SelectedIndex==1?m.Cambio>0:m.Cambio<0))&&new[]{m.Codigo,m.Producto,m.Motivo,m.Usuario}.Any(t=>(t??"").IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0);
+ }).Select(x=>new{x.Nº,Fecha=x.Fecha.ToString("dd/MM/yyyy HH:mm"),Código=x.Movimiento.Codigo,x.Movimiento.Producto,Entrada=Math.Max(0,x.Movimiento.Cambio),Salida=Math.Max(0,-x.Movimiento.Cambio),x.Movimiento.Saldo,x.Movimiento.Motivo,x.Movimiento.Usuario,x.Movimiento.Costo}).ToList();
+ tabla.DataSource=filas;
+ resumenStock.Text=filas.Count+" movimientos   ·   Entradas: "+filas.Sum(x=>(long)x.Entrada)+" unidades   ·   Salidas: "+filas.Sum(x=>(long)x.Salida)+" unidades";
+ impresion=d.Empresa+" · HISTORIAL DE INVENTARIO\n"+tipo.Text+"   "+q+"\n"+resumenStock.Text+"\n\n"+string.Join("\n\n",filas.Select(x=>"#"+x.Nº+"  "+x.Fecha+"  "+x.Código+"  "+x.Producto+"\nEntrada "+x.Entrada+"   Salida "+x.Salida+"   Saldo "+x.Saldo+"   Costo L "+x.Costo.ToString("N2")+"\n"+x.Motivo+" · "+x.Usuario));
+ };
+ buscar.TextChanged+=(s,e)=>listar();tipo.SelectedIndexChanged+=(s,e)=>listar();
+ Boton(barra,"Imprimir",()=>ImprimirTexto(impresion));listar();f.ShowDialog(this);
+ }
+ }
  void Entrada(Item i,int n,string contra){
  var o=new Operacion{Concepto=(contra=="Caja"?"Compra ":"Apertura ")+n+" × "+i.Producto};
+ o.Existencias.Add(new MovimientoStock(i,n,i.Stock,contra=="Caja"?"Compra":"Apertura",operador));
  o.Mover("Inventario",i.Costo*n);o.Mover(contra,-i.Costo*n);d.Registrar(o);
  }
  void Actualizar(){
@@ -820,6 +921,16 @@ class App:Form {
  [STAThread] static int Main(string[] args){
  if(args.Length>0&&args[0]=="prueba"){
  try{
+ var ajuste=new Datos();
+ ajuste.Items.Add(new Item{Codigo="M",Producto="Muestra",Costo=12.25m,Stock=4});
+ ajuste.AjustarStock("M",3,true,"Conteo","Prueba");
+ if(ajuste.Items[0].Stock!=7||ajuste.Movimientos[0].Diario[0].Debe!=36.75m)return 31;
+ ajuste.AjustarStock("M",5,false,"Merma","Prueba");
+ if(ajuste.Items[0].Stock!=2||ajuste.Movimientos[1].Diario[0].Haber!=61.25m)return 32;
+ foreach(int n in new[]{0,-1,3,2}){
+ try{ajuste.AjustarStock("M",n,false,"Prueba","Prueba",n==2?1:0);return 33;}catch(InvalidOperationException){return 34;}catch(Exception){}
+ }
+ if(ajuste.Items[0].Stock!=2||ajuste.Movimientos.Count!=2||ajuste.Movimientos[1].Existencias.Single().Cambio!=-5)return 35;
  var pruebaCobro=new Datos();
  pruebaCobro.Items.Add(new Item{Codigo="A",Producto="Artículo",Costo=50,Precio=100,Tasa=15,Stock=2});
  var pedido=new Dictionary<string,int>{{"A",1}};
@@ -846,7 +957,7 @@ class App:Form {
  try{datos.GuardarContacto(false,null,new Contacto{Nombre="Duplicado",RTN="00000000000010"});return 22;}catch(Exception ex){if(!ex.Message.Contains("RTN"))return 23;}
  datos.Usuarios.Add(Usuario.Crear("Prueba","ejemplo de prueba",true));
  datos.Guardar(path);datos.Guardar(path);
- var contactos=Datos.Leer(path);if(contactos.Clientes.Count!=1||!contactos.Clientes[0].Coincide("pÉREZ")||contactos.Proveedores.Single().Nombre!="Proveedor A"||Datos.Leer(otro).Clientes.Count!=0)return 24;
+ var contactos=Datos.Leer(path);if(contactos.Movimientos[0].Existencias.Count!=3||contactos.Movimientos[0].Existencias.Any(x=>x.Cambio!=-2||x.Saldo!=1))return 36;if(contactos.Clientes.Count!=1||!contactos.Clientes[0].Coincide("pÉREZ")||contactos.Proveedores.Single().Nombre!="Proveedor A"||Datos.Leer(otro).Clientes.Count!=0)return 24;
  var registro=Datos.Leer(path).Buscar(" prueba ");
  if(registro==null||!registro.Administrador||!registro.Verificar("ejemplo de prueba")||registro.Verificar("incorrecta")||File.ReadAllText(path).Contains("ejemplo de prueba"))return 18;
  if(Datos.Leer(otro).Buscar("Prueba")!=null)return 19;
@@ -882,6 +993,8 @@ ui.filtro.Text="0015";if(ui.productos.Rows.Count!=1)return 21;ui.filtro.Clear();
  return 0;
  }
 }
+
+
 
 
 
