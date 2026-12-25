@@ -9,6 +9,7 @@ on:
       - GALIA.nsi
       - Guia.txt
       - construir.ps1
+      - firmar.ps1
       - .github/workflows/publicar.yml
   workflow_dispatch:
 permissions:
@@ -38,7 +39,7 @@ jobs:
           .\construir.ps1 -Version $version
       - name: Firmar resultados
         env:
-          GALIA_RELEASE_KEY: ${{ secrets.GALIA_RELEASE_KEY }}
+          GALIA_RELEASE_KEY: ${{ secrets.GALIA_SIGN_HEX }}
         run: |
           if (!$env:GALIA_RELEASE_KEY) { throw 'Falta clave' }
           .\firmar.ps1 -Version $env:VERSION
@@ -48,5 +49,6 @@ jobs:
         run: |
           $actual=gh api repos/$env:GITHUB_REPOSITORY/commits/main --jq .sha
           if($LASTEXITCODE){throw 'Error de consulta'}
-          if($actual -ne $env:GITHUB_SHA){throw 'La rama cambi?'}
-          gh release create "v$env:VERSION" salida/GALIA.exe salida/Instalar-GALIA.exe salida/galia.txt salida/Guia.txt --target $env:GITHUB_SHA --title "GALIA $env:VERSION" --notes "Abra GALIA Contabilidad desde el escritorio. Para la primera instalaci?n use Instalar-GALIA.exe." --latest
+          if($actual -ne $env:GITHUB_SHA){throw 'La rama cambio'}
+          gh release create "v$env:VERSION" salida/GALIA.exe salida/Instalar-GALIA.exe salida/galia.txt salida/Guia.txt --target $env:GITHUB_SHA --title "GALIA $env:VERSION" --notes "Abra GALIA Contabilidad desde el escritorio. Para la primera instalacion use Instalar-GALIA.exe." --latest
+

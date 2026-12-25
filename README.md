@@ -8,6 +8,7 @@ Al abrir, Inicio.exe consulta la última publicación, verifica la firma RSA y e
 
 ## Publicar
 
-Los cambios al programa enviados a main activan Publicar GALIA. El flujo compila con .NET Framework y NSIS en Windows, prueba con libros temporales, firma con el secreto GALIA_RELEASE_KEY y publica en Releases. El número de versión se deriva del número de ejecución del flujo. Mantenga restringido el acceso de escritura. No publique claves privadas ni datos de clientes. Para compilar localmente ejecute construir.ps1 con Windows PowerShell. Los resultados quedan en salida.
+Los cambios al programa enviados a main activan Publicar GALIA. El flujo compila con .NET Framework y NSIS en Windows, prueba con libros temporales, firma con el secreto GALIA_SIGN_HEX y publica en Releases. El número de versión se deriva del número de ejecución del flujo. Mantenga restringido el acceso de escritura. No publique claves privadas ni datos de clientes. Para compilar localmente ejecute construir.ps1 con Windows PowerShell. Los resultados quedan en salida.
 
 Piloto de uso interno, sin emisión fiscal.
+
