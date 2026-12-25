@@ -3,7 +3,7 @@
 Ejecute Instalar-GALIA.exe y abra GALIA Contabilidad desde el escritorio.
 Requiere .NET Framework 4.8. El instalador no tiene firma digital.
 
-1. Abra una empresa existente o cree una con su RTN. Revise el número antes de confirmar, queda fijo. Complete el nombre en Empresa y respaldo. Cierre y vuelva a abrir para cambiar de empresa. Solo se comprueba la longitud y el formato.
+1. En el primer uso registre su empresa. Después seleccione una fila y pulse Abrir empresa. Revise el número antes de confirmar, queda fijo. En Empresa y respaldo puede editar el nombre, la ciudad y el teléfono, o crear otra empresa. Cierre y vuelva a abrir para cambiar de empresa. Solo se comprueba la longitud y el formato.
 2. En Inventario registre los saldos iniciales aportados contra Capital. Escriba costos y precios unitarios sin separadores de miles. Escriba el porcentaje de ganancia sobre el costo para calcular el precio sin ISV. Por ejemplo, con costo L 100 y 30 se obtiene L 130. Al elegir 15% de ISV, el precio final unitario es L 149.50. Deje el porcentaje vacío para escribir el precio manualmente. El porcentaje se limpia al registrar el producto. Seleccione la categoría según el producto y el régimen aplicable a su empresa.
 3. Para reponer un artículo existente ingrese código y unidades. Solo admite compras de contado al costo registrado y sin crédito fiscal. Registre previamente el efectivo inicial con un asiento de apertura si corresponde.
 4. En Ventas coloque el cursor en Código de barras. Use un lector que escriba como teclado y termine con Enter. También puede escribir manualmente. Confirme el cobro una sola vez. El cobro registra la venta y su costo. No procesa pagos bancarios.
@@ -17,3 +17,4 @@ Uso interno para varias empresas en un perfil de Windows. Cualquier persona con 
 GALIA conserva los libros en %LOCALAPPDATA%\CeibaHN\Datos para mantener compatibilidad con el piloto anterior.
 
 Actualizaciones por internet. Instale una vez la versión 0.2.4 o posterior con GALIA cerrado. Abra GALIA Contabilidad desde Inicio o el escritorio. Al abrir se consulta GitHub y se verifica la firma y el contenido antes de reemplazar la aplicación. Si falla la consulta se abre la versión disponible. Consulte %LOCALAPPDATA%\GALIA\actualizacion.log para errores. El programa anterior queda como GALIA.App.exe.anterior. La guía y el propio actualizador se renuevan al instalar un paquete completo. El instalador estándar desactiva el modo local de desarrollo.
+

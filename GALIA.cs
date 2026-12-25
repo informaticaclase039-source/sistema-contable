@@ -26,7 +26,7 @@ public class Operacion {
  }
 }
 public class Datos {
- public string Empresa="",RTN="";
+ public string Empresa="",RTN="",Ciudad="",Telefono="";
  public List<Item> Items=new List<Item>();
  public List<Operacion> Movimientos=new List<Operacion>();
  public static decimal Imp(Item i,int n){return Math.Round(i.Precio*n*i.Tasa/100,2,MidpointRounding.AwayFromZero);}
@@ -185,10 +185,15 @@ class App:Form {
  Boton(j,"Imprimir venta seleccionada",()=>{if(diario.CurrentRow!=null)Imprimir((int)diario.CurrentRow.Cells[0].Value-1);});
  var r=Pagina("Balance de comprobación",out balance);Rotulo(r,"Saldos acumulados en lempiras · Todas las operaciones");
  DataGridView vacio;var config=Pagina("Empresa y respaldo",out vacio);vacio.Hide();
- var empresa=Campo(config,"Empresa",270);empresa.Text=d.Empresa;var rtn=Campo(config,"RTN",160);rtn.Text=d.RTN;rtn.ReadOnly=d.RTN.Length==14;
+ var empresa=Campo(config,"Nombre de la empresa",270);empresa.Text=d.Empresa;var rtn=Campo(config,"RTN",160);rtn.Text=d.RTN;rtn.ReadOnly=d.RTN.Length==14;config.SetFlowBreak(rtn,true);
+ var ciudad=Campo(config,"Ciudad",230);ciudad.Text=d.Ciudad;
+ var telefono=Campo(config,"Teléfono",180);telefono.Text=d.Telefono;config.SetFlowBreak(telefono,true);
  Boton(config,"Guardar",()=>{
  if(!System.Text.RegularExpressions.Regex.IsMatch(rtn.Text,"^[0-9]{14}$"))throw new Exception("Ingrese 14 dígitos de RTN.");
- Confirmar(()=>{d.Empresa=Req(empresa);d.RTN=rtn.Text;});rtn.ReadOnly=true;
+ Confirmar(()=>{d.Empresa=Req(empresa);d.RTN=rtn.Text;d.Ciudad=ciudad.Text.Trim();d.Telefono=telefono.Text.Trim();});rtn.ReadOnly=true;
+ });
+ Boton(config,"Crear empresa",()=>{
+ if(NuevaEmpresa()!=null)MessageBox.Show("Empresa creada. Cierre y vuelva a abrir GALIA para seleccionarla.","GALIA");
  });
  Boton(config,"Crear respaldo",()=>{using(var s=new SaveFileDialog{Filter="Libros XML|*.xml",FileName="GALIA-"+d.RTN+"-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".xml"})if(s.ShowDialog()==DialogResult.OK)File.Copy(file,s.FileName,false);});
  Rotulo(config,"Uso interno · No emite facturas fiscales. Datos locales en "+file);
@@ -230,43 +235,71 @@ class App:Form {
  if(!System.Text.RegularExpressions.Regex.IsMatch(id,@"\A[0-9]{14}\z"))throw new Exception("El RTN debe tener 14 dígitos.");
  return Path.Combine(raiz,id,"libros.xml");
  }
- static bool Elegir(){
- using(var f=new Form{Text="GALIA 0.2.4 | Piloto para MIPYMES",ClientSize=new Size(570,365),StartPosition=FormStartPosition.CenterScreen,Font=fuente,BackColor=Color.White,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false}){
- f.Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);f.Controls.Add(new PictureBox{Image=f.Icon.ToBitmap(),Left=22,Top=12,Width=40,Height=40,SizeMode=PictureBoxSizeMode.Zoom});var lista=new ListBox{Left=22,Top=60,Width=520,Height=155};
- var rutas=new List<string>();
- var todas=new List<string>{file};
- foreach(string carpeta in Directory.GetDirectories(dir)){
- string id=Path.GetFileName(carpeta);
- if(System.Text.RegularExpressions.Regex.IsMatch(id,@"^[0-9]{14}$"))todas.Add(Libro(dir,id));
- }
- foreach(string ruta in todas){
- if(!File.Exists(ruta))continue;
- string titulo;
- try{var datos=Datos.Leer(ruta);titulo=datos.RTN+"   "+datos.Empresa;if(titulo.Trim()=="")titulo="Empresa original sin configurar";}
- catch{titulo="Revisar archivo "+ruta;}
- rutas.Add(ruta);lista.Items.Add(titulo);
- }
- f.Controls.Add(new Label{Text="GALIA   /   Seleccione una empresa",Left=72,Top=18,AutoSize=true,ForeColor=verde,Font=new Font("Segoe UI",15,FontStyle.Bold)});
- f.Controls.Add(lista);
- var panel=new FlowLayoutPanel{Left=18,Top=215,Width=540,Height=140};f.Controls.Add(panel);
- Action abrir=()=>{if(lista.SelectedIndex<0)throw new Exception("Seleccione una empresa o cree una nueva.");file=rutas[lista.SelectedIndex];f.DialogResult=DialogResult.OK;};
- Boton(panel,"Abrir empresa",abrir);lista.DoubleClick+=(s,e)=>Intentar(abrir);
- panel.SetFlowBreak(panel.Controls[0],true);
- var idNuevo=Campo(panel,"Nuevo RTN",165);
+ static string NuevaEmpresa(){
+ using(var f=new Form{Text="GALIA | Registro de empresa",ClientSize=new Size(490,320),StartPosition=FormStartPosition.CenterScreen,Font=fuente,BackColor=Color.White,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false}){
+ var panel=new FlowLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(18)};
+ f.Controls.Add(panel);
+ var nombre=Campo(panel,"Nombre de la empresa",270);panel.SetFlowBreak(nombre,true);
+ var rtn=Campo(panel,"RTN",230);panel.SetFlowBreak(rtn,true);
+ var ciudad=Campo(panel,"Ciudad",250);panel.SetFlowBreak(ciudad,true);
+ var telefono=Campo(panel,"Teléfono",200);panel.SetFlowBreak(telefono,true);
+ string creada=null;
  Boton(panel,"Crear empresa",()=>{
- string id=Req(idNuevo);string nueva=Libro(dir,id);
- if(File.Exists(nueva)|| (File.Exists(file)&&Datos.Leer(file).RTN==id))throw new Exception("Este RTN ya existe.");
+ string id=Req(rtn),nueva=Libro(dir,id),original=Path.Combine(dir,"libros.xml");
+ var datos=new Datos{RTN=id,Empresa=Req(nombre),Ciudad=ciudad.Text.Trim(),Telefono=telefono.Text.Trim()};
+ if(File.Exists(nueva)||(File.Exists(original)&&Datos.Leer(original).RTN==id))throw new Exception("Este RTN ya existe.");
  if(MessageBox.Show("¿Crear empresa con RTN "+id+"? El RTN quedará fijo.","Confirmar",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
  Directory.CreateDirectory(Path.GetDirectoryName(nueva));
  using(var l=File.Open(nueva+".lock",FileMode.OpenOrCreate,FileAccess.Write,FileShare.None)){
  if(File.Exists(nueva))throw new Exception("La empresa ya existe.");
- new Datos{RTN=id}.Guardar(nueva);
+ datos.Guardar(nueva);
  }
- file=nueva;f.DialogResult=DialogResult.OK;
+ creada=nueva;f.DialogResult=DialogResult.OK;
  });
- Rotulo(panel,"Uso interno sin emisión fiscal. Reinicie para cambiar de empresa.");
- if(lista.Items.Count>0)lista.SelectedIndex=0;
+ return f.ShowDialog()==DialogResult.OK?creada:null;
+ }
+ }
+ static string Mostrar(string valor){return string.IsNullOrWhiteSpace(valor)?"—":valor;}
+ static DataGridView Empresas(string raiz){
+ var tabla=new DataGridView{ReadOnly=true,MultiSelect=false,RowHeadersVisible=false,AllowUserToAddRows=false,AllowUserToDeleteRows=false,AllowUserToResizeRows=false,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill,SelectionMode=DataGridViewSelectionMode.FullRowSelect,BackgroundColor=Color.White,BorderStyle=BorderStyle.None,CellBorderStyle=DataGridViewCellBorderStyle.SingleHorizontal,GridColor=Color.FromArgb(225,235,235),ColumnHeadersBorderStyle=DataGridViewHeaderBorderStyle.None,EnableHeadersVisualStyles=false,ColumnHeadersHeight=42,RowTemplate={Height=46}};
+ tabla.ColumnHeadersDefaultCellStyle.BackColor=Color.FromArgb(232,243,242);
+ tabla.ColumnHeadersDefaultCellStyle.ForeColor=verde;
+ tabla.ColumnHeadersDefaultCellStyle.Font=new Font(fuente,FontStyle.Bold);
+ tabla.DefaultCellStyle.SelectionBackColor=verde;
+ tabla.DefaultCellStyle.SelectionForeColor=Color.White;
+ tabla.DefaultCellStyle.Padding=new Padding(6,0,0,0);
+ string[] titulos={"Nombre de la empresa","RTN","Ciudad","Teléfono"};
+ for(int i=0;i<4;i++)tabla.Columns.Add(new DataGridViewTextBoxColumn{HeaderText=titulos[i],FillWeight=new[]{34,23,23,20}[i],SortMode=DataGridViewColumnSortMode.NotSortable});
+ var rutas=new List<string>{Path.Combine(raiz,"libros.xml")};
+ foreach(string carpeta in Directory.GetDirectories(raiz)){
+ string id=Path.GetFileName(carpeta);
+ if(System.Text.RegularExpressions.Regex.IsMatch(id,@"^[0-9]{14}$"))rutas.Add(Libro(raiz,id));
+ }
+ foreach(string ruta in rutas){
+ if(!File.Exists(ruta))continue;
+ int fila;
+ try{var d=Datos.Leer(ruta);fila=tabla.Rows.Add(Mostrar(d.Empresa),Mostrar(d.RTN),Mostrar(d.Ciudad),Mostrar(d.Telefono));}
+ catch{fila=tabla.Rows.Add("No se pudo leer el libro",Path.GetFileName(Path.GetDirectoryName(ruta)),"—","—");}
+ tabla.Rows[fila].Tag=ruta;
+ }
+ return tabla;
+ }
+ static bool Elegir(){
+ using(var lista=Empresas(dir)){
+ if(lista.Rows.Count==0){file=NuevaEmpresa();return file!=null;}
+ using(var f=new Form{Text="GALIA",ClientSize=new Size(800,335),StartPosition=FormStartPosition.CenterScreen,Font=fuente,BackColor=Color.White,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false}){
+ f.Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+ f.Controls.Add(new PictureBox{Image=f.Icon.ToBitmap(),Left=22,Top=16,Width=36,Height=36,SizeMode=PictureBoxSizeMode.Zoom});
+ f.Controls.Add(new Label{Text="GALIA",Left=65,Top=19,AutoSize=true,ForeColor=verde,Font=new Font("Segoe UI",16,FontStyle.Bold)});
+ lista.SetBounds(22,68,756,185);f.Controls.Add(lista);
+ var abrir=new Button{Text="Abrir empresa",FlatStyle=FlatStyle.Flat,BackColor=verde,ForeColor=Color.White,Left=604,Top=270,Width=174,Height=43,Font=new Font(fuente,FontStyle.Bold)};
+ abrir.Click+=(s,e)=>{if(lista.CurrentRow==null)return;file=(string)lista.CurrentRow.Tag;f.DialogResult=DialogResult.OK;};
+ f.Controls.Add(abrir);f.AcceptButton=abrir;
+ lista.CellDoubleClick+=(s,e)=>{if(e.RowIndex>=0)abrir.PerformClick();};
+ lista.KeyDown+=(s,e)=>{if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true;abrir.PerformClick();}};
+ f.Shown+=(s,e)=>{lista.CurrentCell=lista.Rows[0].Cells[0];lista.Focus();};
  return f.ShowDialog()==DialogResult.OK;
+ }
  }
  }
  [STAThread] static int Main(string[] args){
@@ -277,8 +310,14 @@ class App:Form {
  datos.Venta(cestaTest);
  if(datos.Movimientos[0].Diario[0].Debe!=66.60m||datos.Movimientos[0].Diario[3].Debe!=24)return 2;
  try{datos.Venta(cestaTest);return 3;}catch(InvalidOperationException){return 4;}catch(Exception e){if(!e.Message.StartsWith("Existencia"))return 5;}
- var raiz=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString());var path=Libro(raiz,"00000000000001");var otro=Libro(raiz,"00000000000002");Directory.CreateDirectory(Path.GetDirectoryName(path));Directory.CreateDirectory(Path.GetDirectoryName(otro));new Datos().Guardar(otro);datos.Guardar(path);datos.Guardar(path);
- if(Datos.Leer(otro).Items.Count!=0)return 9;File.Delete(otro);var rec=Datos.Leer(path);file=path;Application.EnableVisualStyles();using(var ui=new App()){var handle=ui.Handle;foreach(TabPage page in ui.tabs.TabPages){ui.tabs.SelectedTab=page;var h=page.Handle;}var c=ui.Controls.Find("costo",true)[0];var r=ui.Controls.Find("recargo",true)[0];var pr=(TextBox)ui.Controls.Find("precio",true)[0];var t=(ComboBox)ui.Controls.Find("tasa",true)[0];var f=ui.Controls.Find("final",true)[0];
+ var raiz=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString());var path=Libro(raiz,"00000000000001");var otro=Libro(raiz,"00000000000002");Directory.CreateDirectory(Path.GetDirectoryName(path));Directory.CreateDirectory(Path.GetDirectoryName(otro));new Datos().Guardar(otro);datos.Empresa="Prueba";datos.RTN="00000000000001";datos.Ciudad="Copán";datos.Telefono="0000-0000";datos.Guardar(path);datos.Guardar(path);
+ if(Datos.Leer(otro).Items.Count!=0)return 9;Application.EnableVisualStyles();
+ using(var tabla=Empresas(raiz)){
+ if(tabla.Rows.Count!=2||tabla.Columns.Count!=4)return 16;
+ var fila=tabla.Rows.Cast<DataGridViewRow>().Single(z=>(string)z.Tag==path);
+ if((string)fila.Cells[0].Value!="Prueba"||(string)fila.Cells[1].Value!=datos.RTN||(string)fila.Cells[2].Value!="Copán"||(string)fila.Cells[3].Value!="0000-0000")return 17;
+ }
+ File.Delete(otro);var rec=Datos.Leer(path);file=path;using(var ui=new App()){var handle=ui.Handle;foreach(TabPage page in ui.tabs.TabPages){ui.tabs.SelectedTab=page;var h=page.Handle;}var c=ui.Controls.Find("costo",true)[0];var r=ui.Controls.Find("recargo",true)[0];var pr=(TextBox)ui.Controls.Find("precio",true)[0];var t=(ComboBox)ui.Controls.Find("tasa",true)[0];var f=ui.Controls.Find("final",true)[0];
 c.Text="100";r.Text="30";t.SelectedIndex=0;
 if(!pr.ReadOnly||pr.Text!="130.00"||!f.Text.EndsWith(149.50m.ToString("N2")))return 10;
 t.SelectedIndex=1;if(!f.Text.EndsWith(153.40m.ToString("N2")))return 11;
@@ -300,4 +339,5 @@ ui.cesta.Add("0015",1);ui.Actualizar();if(ui.carrito.DataSource==null||ui.tabs.T
  return 0;
  }
 }
+
 
