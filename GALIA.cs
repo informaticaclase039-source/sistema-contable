@@ -27,7 +27,7 @@ public class Operacion {
 }
 public class Usuario {
  public string Nombre;
- public bool Administrador;
+ public bool Administrador,Desactivado;
  public byte[] Sal,Huella;
  static byte[] Derivar(string clave,byte[] sal){
  using(var k=new System.Security.Cryptography.Rfc2898DeriveBytes(clave,sal,600000,System.Security.Cryptography.HashAlgorithmName.SHA256))return k.GetBytes(32);
@@ -46,7 +46,22 @@ public class Usuario {
  return diferencia==0;
  }
 }
+public class Contacto{
+ public string Nombre="",RTN="",Telefono="",Correo="",Ciudad="",Direccion="";
+ public bool Coincide(string texto){
+ return new[]{Nombre,RTN,Telefono,Correo,Ciudad,Direccion}.Any(v=>(v??"").IndexOf(texto,StringComparison.OrdinalIgnoreCase)>=0);
+ }
+}
 public class Datos {
+ public List<Contacto> Clientes=new List<Contacto>(),Proveedores=new List<Contacto>();
+ public List<Contacto> Directorio(bool proveedores){return proveedores?Proveedores:Clientes;}
+ public void GuardarContacto(bool proveedor,Contacto anterior,Contacto nuevo){
+ var lista=Directorio(proveedor);
+ if(string.IsNullOrWhiteSpace(nuevo.Nombre))throw new Exception("Ingrese el nombre.");
+ if(nuevo.RTN!=""&&!System.Text.RegularExpressions.Regex.IsMatch(nuevo.RTN,@"\A[0-9]{14}\z"))throw new Exception("El RTN debe tener 14 dígitos o quedar vacío.");
+ if(nuevo.RTN!=""&&lista.Any(x=>x!=anterior&&x.RTN==nuevo.RTN))throw new Exception("Ya existe un registro con ese RTN.");
+ if(anterior==null)lista.Add(nuevo);else lista[lista.IndexOf(anterior)]=nuevo;
+ }
  public List<Usuario> Usuarios=new List<Usuario>();
  public Usuario Buscar(string nombre){return Usuarios.FirstOrDefault(u=>string.Equals(u.Nombre,nombre.Trim(),StringComparison.OrdinalIgnoreCase));}
  public string Empresa="",RTN="",Ciudad="",Telefono="";
@@ -126,12 +141,12 @@ class App:Form {
  Controls.Add(cab);Controls.Add(lateral);
  }
  void Navegacion(){
- string[] nombres={"Ventas","Inventario","Diario","Balance","Empresa"};
- string[] iconos={"\uE7BF","\uE7B8","\uE8A5","\uE9D2","\uE713"};
+ var nombres=new List<string>{"Ventas","Inventario","Diario","Balance","Empresa","Clientes","Proveedores","Configuración"};
+ var iconos=new List<string>{"\uE7BF","\uE7B8","\uE8A5","\uE9D2","\uE80F","\uE716","\uE7C1","\uE713"};if(tabs.TabCount==7){nombres.RemoveAt(4);iconos.RemoveAt(4);}
  var botones=new List<Button>();
  for(int i=0;i<tabs.TabCount;i++){
  int pos=i;
- var b=new Button{AccessibleName=nombres[i],Left=10,Top=164+i*50,Width=165,Height=44,FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand,TabStop=true,BackColor=azul};
+ var b=new Button{AccessibleName=nombres[i],Left=10,Top=145+i*47,Width=165,Height=44,FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand,TabStop=true,BackColor=azul};
  b.FlatAppearance.BorderSize=0;b.FlatAppearance.MouseOverBackColor=Color.FromArgb(36,58,88);
  b.Paint+=(s,e)=>{
  bool actual=tabs.SelectedIndex==pos;
@@ -149,7 +164,7 @@ class App:Form {
  titulo.Text=tabs.TabPages[Math.Max(0,tabs.SelectedIndex)].Text;
  for(int i=0;i<botones.Count;i++){botones[i].BackColor=i==tabs.SelectedIndex?verde:azul;botones[i].Invalidate();}
  };
- tabs.SelectedIndexChanged+=(s,e)=>refrescar();refrescar();
+ tabs.SelectedIndexChanged+=(s,e)=>refrescar();Shown+=(s,e)=>refrescar();refrescar();
  }
  void DisenoInventario(FlowLayoutPanel anterior,Control[] controles){
  var pagina=anterior.Parent;
@@ -346,17 +361,141 @@ class App:Form {
  Boton(config,"Crear empresa",()=>{
  if(NuevaEmpresa()!=null)MessageBox.Show("Empresa creada. Cierre y vuelva a abrir GALIA para seleccionarla.","GALIA");
  });
- Boton(config,"Crear usuarios",()=>{
- var nuevo=Acceso(d,true);
- if(nuevo==null)return;
- Confirmar(()=>d.Usuarios.Add(nuevo));
- MessageBox.Show("Se creó el usuario "+nuevo.Nombre+" para "+d.Empresa+".","GALIA");
- });
  Boton(config,"Crear respaldo",()=>{using(var s=new SaveFileDialog{Filter="Libros XML|*.xml",FileName="GALIA-"+d.RTN+"-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".xml"})if(s.ShowDialog()==DialogResult.OK)File.Copy(file,s.FileName,false);});
  Rotulo(config,"Uso interno · No emite facturas fiscales. Datos locales en "+file);
  }else{tabs.TabPages.RemoveAt(4);}
- tabs.SelectedIndex=0;Navegacion();Actualizar();if(d.Empresa==""&&tabs.TabCount>4)tabs.SelectedIndex=4;
+ DirectorioUI(false);DirectorioUI(true);Preferencias(activo);
+ tabs.SelectedIndex=0;Navegacion();Actualizar();if(d.Empresa==""&&tabs.TabCount==8)tabs.SelectedIndex=4;
  tabs.SelectedIndexChanged+=(s,e)=>{if(tabs.SelectedIndex==0)scan.Focus();};
+ }
+ bool salirSesion;
+ void DirectorioUI(bool proveedor){
+ string tipo=proveedor?"proveedor":"cliente";
+ DataGridView tabla;
+ var barra=Pagina(proveedor?"Proveedores":"Clientes",out tabla);
+ var buscar=Campo(barra,"Buscar",195);buscar.Name=proveedor?"buscarProveedores":"buscarClientes";
+ tabla.Name=proveedor?"proveedores":"clientes";
+ var visibles=new List<Contacto>();
+ Action listar=()=>{
+ visibles=d.Directorio(proveedor).Where(c=>c.Coincide(buscar.Text.Trim())).OrderBy(c=>c.Nombre).ToList();
+ tabla.DataSource=visibles.Select(c=>new{c.Nombre,c.RTN,Teléfono=c.Telefono,c.Ciudad,c.Correo,Dirección=c.Direccion}).ToList();
+ if(tabla.Columns.Count>0){tabla.Columns[0].FillWeight=150;tabla.Columns[4].FillWeight=140;}
+ };
+ buscar.TextChanged+=(s,e)=>listar();
+ Action<bool> editar=modificar=>{
+ Contacto anterior=null;
+ if(modificar){
+ if(tabla.CurrentRow==null)throw new Exception("Seleccione un "+tipo+".");
+ anterior=visibles[tabla.CurrentRow.Index];
+ }
+ var c=anterior??new Contacto();
+ FlowLayoutPanel panel;
+ using(var f=Dialogo((modificar?"Editar ":"Nuevo ")+tipo,405,out panel)){
+ var nombre=Fila(panel,"Nombre o razón social");nombre.Text=c.Nombre;
+ var rtn=Fila(panel,"RTN (opcional)");rtn.Text=c.RTN;
+ var tel=Fila(panel,"Teléfono");tel.Text=c.Telefono;
+ var correo=Fila(panel,"Correo electrónico");correo.Text=c.Correo;
+ var ciudad=Fila(panel,"Ciudad");ciudad.Text=c.Ciudad;
+ var direccion=Fila(panel,"Dirección");direccion.Text=c.Direccion;
+ Boton(panel,"Guardar "+tipo,()=>{
+ var nuevo=new Contacto{Nombre=Req(nombre),RTN=rtn.Text.Trim(),Telefono=tel.Text.Trim(),Correo=correo.Text.Trim(),Ciudad=ciudad.Text.Trim(),Direccion=direccion.Text.Trim()};
+ int indice=anterior==null?-1:d.Directorio(proveedor).IndexOf(anterior);
+ var original=indice<0?null:anterior;
+ if(modificar&&original==null){listar();f.Close();throw new Exception("Seleccione nuevamente el registro.");}
+ d.GuardarContacto(proveedor,original,nuevo);try{d.Guardar(file);}
+ catch{d=Datos.Leer(file);listar();f.Close();throw;}
+ buscar.Clear();listar();f.DialogResult=DialogResult.OK;
+ });
+ f.ShowDialog(this);
+ }
+ };
+ Boton(barra,"Nuevo "+tipo,()=>editar(false));
+ Boton(barra,"Editar",()=>editar(true));
+ tabla.CellDoubleClick+=(s,e)=>{if(e.RowIndex>=0)Intentar(()=>editar(true));};
+ tabla.Paint+=(s,e)=>{if(tabla.Rows.Count==0)TextRenderer.DrawText(e.Graphics,buscar.Text.Length>0?"Sin coincidencias.":"Agrega tu primer "+tipo+" para comenzar.",fuente,new Rectangle(0,55,tabla.Width,64),gris,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);};
+ listar();
+ }
+ void CambiarClave(string cuenta){
+ FlowLayoutPanel panel;
+ using(var f=Dialogo("Cambiar mi contraseña",290,out panel)){
+ var actual=Fila(panel,"Contraseña actual",true);
+ var clave=Fila(panel,"Nueva contraseña",true);
+ var repetir=Fila(panel,"Confirmar contraseña",true);
+ Boton(panel,"Guardar cambios",()=>{
+ var u=d.Buscar(cuenta);
+ if(u==null||!u.Verificar(actual.Text))throw new Exception("Contraseña actual incorrecta.");
+ if(clave.Text!=repetir.Text)throw new Exception("Las contraseñas no coinciden.");
+ var nuevo=Usuario.Crear(cuenta,clave.Text,u.Administrador);
+ Confirmar(()=>d.Usuarios[d.Usuarios.IndexOf(u)]=nuevo);
+ f.DialogResult=DialogResult.OK;
+ });
+ if(f.ShowDialog(this)==DialogResult.OK)MessageBox.Show("Contraseña actualizada.","GALIA");
+ }
+ }
+ static Version UltimaVersion(){
+ System.Net.ServicePointManager.SecurityProtocol=System.Net.SecurityProtocolType.Tls12;
+ var req=(System.Net.HttpWebRequest)System.Net.WebRequest.Create("https://github.com/informaticaclase039-source/sistema-contable/releases/latest/download/galia.txt");
+ req.UserAgent="GALIA";req.Timeout=8000;req.ReadWriteTimeout=8000;
+ using(var res=req.GetResponse())using(var lector=new StreamReader(res.GetResponseStream())){
+ var datos=new char[1024];int n=lector.ReadBlock(datos,0,datos.Length);
+ return new Version(new string(datos,0,n).Split('|')[0]);
+ }
+ }
+ void Preferencias(Usuario activo){
+ bool admin=activo==null||activo.Administrador;
+ string cuenta=activo==null?"Prueba":activo.Nombre;
+ var pagina=new TabPage("Configuración"){BackColor=fondo,AutoScroll=false,Padding=new Padding(18)};
+ tabs.TabPages.Add(pagina);
+ var columnas=new Panel{Dock=DockStyle.Fill,AutoScroll=false};int y=0;
+ pagina.Controls.Add(columnas);
+ Func<string,int,Panel> tarjeta=(texto,alto)=>{
+ var panel=new Panel{Left=0,Top=y,Width=610,Height=alto,BackColor=Color.White,Margin=new Padding(0,0,0,12)};
+ TextoUI(panel,texto,16,9,560,30,13,azul,true);
+ columnas.Controls.Add(panel);y+=alto+10;return panel;
+ };
+ var usuarios=tarjeta("Cuentas de usuario",admin?201:110);
+ var acciones=new FlowLayoutPanel{Left=13,Top=admin?144:48,Width=600,Height=54};
+ usuarios.Controls.Add(acciones);
+ if(admin){
+ var lista=new ListBox{Left=18,Top=46,Width=570,Height=92,BorderStyle=BorderStyle.FixedSingle,IntegralHeight=false};
+ usuarios.Controls.Add(lista);
+ Action cargar=()=>{
+ lista.Items.Clear();
+ foreach(var u in d.Usuarios)lista.Items.Add(u.Nombre+"    ·    "+(u.Administrador?"Administrador":"Operador")+(u.Desactivado?"    ·    Inactivo":""));
+ };
+ cargar();
+ Boton(acciones,"Crear usuario",()=>{
+ var nuevo=Acceso(d,true);if(nuevo==null)return;
+ Confirmar(()=>d.Usuarios.Add(nuevo));cargar();
+ });
+ Boton(acciones,"Activar / desactivar",()=>{
+ if(lista.SelectedIndex<0)throw new Exception("Seleccione una cuenta.");
+ var u=d.Usuarios[lista.SelectedIndex];
+ if(u==d.Buscar(cuenta))throw new Exception("No puede desactivar su propia cuenta.");
+ if(MessageBox.Show((u.Desactivado?"¿Activar a ":"¿Desactivar a ")+u.Nombre+"?","GALIA",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+ Confirmar(()=>u.Desactivado=!u.Desactivado);cargar();
+ });
+ }
+ Boton(acciones,"Cambiar mi contraseña",()=>CambiarClave(cuenta));
+ var actualizaciones=tarjeta("Actualizaciones",120);
+ var version=typeof(App).Assembly.GetName().Version;
+ var estado=TextoUI(actualizaciones,"Versión instalada  "+version.ToString(3),16,39,582,27,10,gris);
+ var consulta=new FlowLayoutPanel{Left=13,Top=69,Width=585,Height=53};actualizaciones.Controls.Add(consulta);
+ Boton(consulta,"Buscar actualizaciones",async ()=>{
+ consulta.Enabled=false;estado.Text="Consultando GitHub…";
+ try{
+ var nueva=await System.Threading.Tasks.Task.Run(()=>UltimaVersion());
+ if(!IsDisposed)estado.Text=nueva>version?"Versión "+nueva.ToString(3)+" disponible. Cierre y abra GALIA para instalarla.":"GALIA "+version.ToString(3)+" está actualizado.";
+ }catch{if(!IsDisposed)estado.Text="No se pudo consultar GitHub. Compruebe su conexión.";}
+ finally{if(!IsDisposed)consulta.Enabled=true;}
+ });
+ var sesion=tarjeta("Sesión   ·   "+cuenta,98);
+ var fin=new FlowLayoutPanel{Left=13,Top=44,Width=565,Height=54};sesion.Controls.Add(fin);
+ Boton(fin,"Cerrar sesión",()=>{
+ if(MessageBox.Show(cesta.Count>0?"Hay una venta sin cobrar. ¿Descartarla y cerrar sesión?":"¿Cerrar sesión y volver al inicio?","GALIA",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+ salirSesion=true;Close();
+ });
+ columnas.Resize+=(s,e)=>{foreach(Control c in columnas.Controls)c.Width=Math.Max(610,columnas.ClientSize.Width-22);};
  }
  void Entrada(Item i,int n,string contra){
  var o=new Operacion{Concepto=(contra=="Caja"?"Compra ":"Apertura ")+n+" × "+i.Producto};
@@ -432,7 +571,7 @@ class App:Form {
  if(clave.Text!=repetir.Text)throw new Exception("Las contraseñas no coinciden.");
  elegido=Usuario.Crear(nombre.Text,clave.Text,primero||admin.Checked);
  }else{
- if(actual==null||!actual.Verificar(clave.Text)){clave.Clear();throw new Exception("Usuario o contraseña incorrectos.");}
+ if(actual==null||actual.Desactivado||!actual.Verificar(clave.Text)){clave.Clear();throw new Exception("Usuario o contraseña incorrectos.");}
  elegido=actual;
  }
  f.DialogResult=DialogResult.OK;
@@ -546,8 +685,13 @@ class App:Form {
  datos.Venta(cestaTest);
  if(datos.Movimientos[0].Diario[0].Debe!=66.60m||datos.Movimientos[0].Diario[3].Debe!=24)return 2;
  try{datos.Venta(cestaTest);return 3;}catch(InvalidOperationException){return 4;}catch(Exception e){if(!e.Message.StartsWith("Existencia"))return 5;}
- var raiz=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString());var path=Libro(raiz,"00000000000001");var otro=Libro(raiz,"00000000000002");Directory.CreateDirectory(Path.GetDirectoryName(path));Directory.CreateDirectory(Path.GetDirectoryName(otro));new Datos().Guardar(otro);datos.Empresa="Prueba";datos.RTN="00000000000001";datos.Ciudad="Copán";datos.Telefono="0000-0000";datos.Usuarios.Add(Usuario.Crear("Prueba","ejemplo de prueba",true));
+ var raiz=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString());var path=Libro(raiz,"00000000000001");var otro=Libro(raiz,"00000000000002");Directory.CreateDirectory(Path.GetDirectoryName(path));Directory.CreateDirectory(Path.GetDirectoryName(otro));new Datos().Guardar(otro);datos.Empresa="Prueba";datos.RTN="00000000000001";datos.Ciudad="Copán";datos.Telefono="0000-0000";datos.GuardarContacto(false,null,new Contacto{Nombre="Ana",RTN="00000000000010"});
+ datos.GuardarContacto(true,null,new Contacto{Nombre="Proveedor A",RTN="00000000000010"});
+ datos.GuardarContacto(false,datos.Clientes[0],new Contacto{Nombre="Ana Pérez",RTN="00000000000010",Ciudad="Copán"});
+ try{datos.GuardarContacto(false,null,new Contacto{Nombre="Duplicado",RTN="00000000000010"});return 22;}catch(Exception ex){if(!ex.Message.Contains("RTN"))return 23;}
+ datos.Usuarios.Add(Usuario.Crear("Prueba","ejemplo de prueba",true));
  datos.Guardar(path);datos.Guardar(path);
+ var contactos=Datos.Leer(path);if(contactos.Clientes.Count!=1||!contactos.Clientes[0].Coincide("pÉREZ")||contactos.Proveedores.Single().Nombre!="Proveedor A"||Datos.Leer(otro).Clientes.Count!=0)return 24;
  var registro=Datos.Leer(path).Buscar(" prueba ");
  if(registro==null||!registro.Administrador||!registro.Verificar("ejemplo de prueba")||registro.Verificar("incorrecta")||File.ReadAllText(path).Contains("ejemplo de prueba"))return 18;
  if(Datos.Leer(otro).Buscar("Prueba")!=null)return 19;
@@ -565,24 +709,28 @@ t.SelectedIndex=2;c.Text="10,05";r.Text="10";if(pr.Text!="11.06"||!f.Text.EndsWi
 r.Text="-1";if(pr.Text!="")return 13;
 r.Text="0";if(pr.Text!="10.05")return 14;
 r.Text="";pr.Text="20";c.Text="12";if(pr.ReadOnly||pr.Text!="20")return 15;
-ui.filtro.Text="0015";if(ui.productos.Rows.Count!=1)return 21;ui.filtro.Clear();ui.cesta.Add("0015",1);ui.Actualizar();if(ui.carrito.DataSource==null||ui.tabs.TabCount!=5)return 8;}using(var normal=new App(new Usuario{Nombre="Operador"})){if(normal.tabs.TabCount!=4)return 20;}File.Delete(path);File.Delete(path+".bak");Directory.Delete(Path.GetDirectoryName(path));Directory.Delete(Path.GetDirectoryName(otro));Directory.Delete(raiz);
+ui.filtro.Text="0015";if(ui.productos.Rows.Count!=1)return 21;ui.filtro.Clear();ui.cesta.Add("0015",1);ui.Actualizar();if(ui.carrito.DataSource==null||ui.tabs.TabCount!=8)return 8;}using(var normal=new App(new Usuario{Nombre="Operador"})){if(normal.tabs.TabCount!=7||normal.tabs.TabPages[6].Text!="Configuración")return 20;}File.Delete(path);File.Delete(path+".bak");Directory.Delete(Path.GetDirectoryName(path));Directory.Delete(Path.GetDirectoryName(otro));Directory.Delete(raiz);
  return rec.Items.All(i=>i.Stock==1)&&rec.Movimientos.Count==1?0:6;
  }catch{return 7;}
  }
  CultureInfo.CurrentCulture=CultureInfo.GetCultureInfo("es-HN");
  Application.EnableVisualStyles();
- try{Directory.CreateDirectory(dir);if(!Elegir())return 0;
+ try{Directory.CreateDirectory(dir);while(Elegir()){
  using(var bloqueo=File.Open(file+".lock",FileMode.OpenOrCreate,FileAccess.Write,FileShare.None)){
  if(!File.Exists(file))throw new IOException("No se encontró el libro seleccionado.");
  var datos=Datos.Leer(file);
  var activo=Acceso(datos,false);
  if(activo==null)return 0;
  if(datos.Usuarios.Count==0){datos.Usuarios.Add(activo);datos.Guardar(file);}
- Application.Run(new App(activo));}
+ using(var app=new App(activo)){Application.Run(app);if(!app.salirSesion)break;}}}
  }catch(Exception e){MessageBox.Show(e.Message,"GALIA | Compruebe si ya está abierto");return 1;}
  return 0;
  }
 }
+
+
+
+
 
 
 
