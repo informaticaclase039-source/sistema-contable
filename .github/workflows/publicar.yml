@@ -34,7 +34,7 @@ jobs:
           if (!(Test-Path 'C:\Program Files (x86)\NSIS\makensis.exe')) { choco install nsis -y --no-progress }
       - name: Compilar y probar
         run: |
-          $version="0.2.$([int]$env:GITHUB_RUN_NUMBER+4)"
+          $version="0.2.$([int]$env:GITHUB_RUN_NUMBER+6)"
           "VERSION=$version" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
           .\construir.ps1 -Version $version
       - name: Firmar resultados

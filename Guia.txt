@@ -1,4 +1,4 @@
-﻿GALIA | Guía de la versión piloto 0.2.4 para Windows
+﻿GALIA | Guía de la versión piloto 0.2.16 para Windows
 
 Ejecute Instalar-GALIA.exe y abra GALIA Contabilidad desde el escritorio.
 Requiere .NET Framework 4.8. El instalador no tiene firma digital.
@@ -16,7 +16,7 @@ Uso interno para varias empresas en un perfil de Windows. Use Crear usuarios des
 
 GALIA conserva los libros en %LOCALAPPDATA%\CeibaHN\Datos para mantener compatibilidad con el piloto anterior.
 
-Actualizaciones por internet. Instale una vez la versión 0.2.4 o posterior con GALIA cerrado. Abra GALIA Contabilidad desde Inicio o el escritorio. Al abrir se consulta GitHub y se verifica la firma y el contenido antes de reemplazar la aplicación. Si falla la consulta se abre la versión disponible. Consulte %LOCALAPPDATA%\GALIA\actualizacion.log para errores. El programa anterior queda como GALIA.App.exe.anterior. La guía y el propio actualizador se renuevan al instalar un paquete completo. El instalador estándar desactiva el modo local de desarrollo.
+Actualizaciones por internet. Instale una vez la versión 0.2.16 o posterior con GALIA cerrado. Abra GALIA Contabilidad desde Inicio o el escritorio. Al abrir se consulta GitHub y se verifica la firma y el contenido antes de reemplazar la aplicación. Si falla la consulta se abre la versión disponible. Consulte %LOCALAPPDATA%\GALIA\actualizacion.log para errores. El programa anterior queda como GALIA.App.exe.anterior. La guía y el propio actualizador se renuevan al instalar un paquete completo. El instalador estándar desactiva el modo local de desarrollo.
 
 
 
@@ -32,3 +32,8 @@ En Diario, Reporte de cobros, seleccione una fecha y el período diario, mensual
 Entradas y salidas de inventario
 Seleccione el producto en Inventario. Use + Entrada para un sobrante de conteo o − Salida para una pérdida o merma. Confirme las unidades, el motivo y el saldo final. Los ajustes se valoran al costo registrado y se contabilizan contra Sobrantes de inventario o Pérdidas de inventario, sin afectar Caja. Las unidades de una venta pendiente no se pueden retirar.
 Use Registrar compra para reposiciones pagadas y Ventas para productos vendidos. Estas operaciones ya modifican el stock. Historial muestra las aperturas, compras, ventas y ajustes registrados desde esta actualización. Busque por código, producto, usuario o motivo y filtre por entradas o salidas. El saldo es el del producto después del movimiento.
+
+Rubro y herramientas
+En Empresa y respaldo, el administrador puede seleccionar el rubro y pulsar Sugerir para recuperar las recomendaciones. Revise las casillas, guarde y vuelva a abrir la empresa. El color corresponde al sector. Un rubro personalizado usa el color general. Ocultar herramientas conserva los registros.
+Citas, Reservas, Proyectos, Órdenes, Producción, Compras, Entregas, Cotizaciones y Mantenimiento permiten registrar y seguir pendientes. Los importes son previstos. Registre por separado los movimientos reales de inventario y contabilidad. Reposición muestra existencias bajo el límite elegido o iguales a él. Cobranza permite consultar saldos y registrar abonos.
+Inicio por sector. Las empresas con rubro asignado muestran indicadores de las herramientas activas. Pulse una tarjeta para abrir el módulo. En la agenda, haga doble clic en una fila para abrir su herramienta. Los pendientes vencidos aparecen en rojo.

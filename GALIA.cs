@@ -8,7 +8,7 @@ using System.Drawing.Printing;
 using System.Xml.Serialization;
 using System.Globalization;
 
-[assembly:System.Reflection.AssemblyVersion("0.2.4.0")] public class Item {
+[assembly:System.Reflection.AssemblyVersion("0.2.16.0")] public class Item {
  public string Codigo,Producto;
  public int Stock,Tasa;
  public decimal Costo,Precio;
@@ -71,7 +71,15 @@ public class Contacto{
  return new[]{Nombre,RTN,Telefono,Correo,Ciudad,Direccion}.Any(v=>(v??"").IndexOf(texto,StringComparison.OrdinalIgnoreCase)>=0);
  }
 }
+public class Tarea {
+ public string Id=Guid.NewGuid().ToString(),Tipo,Detalle,Contacto,Producto,Estado="Pendiente";
+ public DateTime Fecha;
+ public int Unidades;
+ public decimal Importe;
+}
 public class Datos {
+ public List<Tarea> Tareas=new List<Tarea>();
+ public string Rubro="",Herramientas;
  public List<Contacto> Clientes=new List<Contacto>(),Proveedores=new List<Contacto>();
  public List<Contacto> Directorio(bool proveedores){return proveedores?Proveedores:Clientes;}
  public void GuardarContacto(bool proveedor,Contacto anterior,Contacto nuevo){
@@ -303,26 +311,148 @@ class App:Form {
  };
  var cab=new Panel{Dock=DockStyle.Top,Height=88,BackColor=azul};
  cab.Paint+=(s,e)=>FondoOndas(cab,e.Graphics,true);
- TextoUI(cab,"GALIA   /   CONTABILIDAD",25,12,264,21,8,Color.FromArgb(109,244,211),true).BackColor=Color.Transparent;
+ TextoUI(cab,"GALIA   /   "+(string.IsNullOrWhiteSpace(d.Rubro)?"CONTABILIDAD":d.Rubro.ToUpperInvariant()),25,12,316,21,8,Color.FromArgb(109,244,211),true).BackColor=Color.Transparent;
  titulo=TextoUI(cab,"",22,30,316,46,19,Color.White,true);titulo.BackColor=Color.Transparent;
  for(int i=0;i<2;i++){
- var tarjeta=new Panel{Left=cab.Width-360+i*174,Top=13,Width=164,Height=62,BackColor=Color.FromArgb(18,46,72),Anchor=AnchorStyles.Top|AnchorStyles.Right};
+ var tarjeta=new Panel{Left=cab.Width-360+i*174,Top=13,Width=164,Height=62,BackColor=azul,Anchor=AnchorStyles.Top|AnchorStyles.Right};
  cab.Controls.Add(tarjeta);
  var acento=i==0?Color.FromArgb(97,242,201):Color.FromArgb(135,202,255);
  tarjeta.Controls.Add(new Panel{Dock=DockStyle.Left,Width=3,BackColor=acento});
  TextoUI(tarjeta,i==0?"CAJA":"INVENTARIO",12,6,146,18,8,acento,true);
  var valor=TextoUI(tarjeta,"",10,23,152,32,12,Color.White,true);
- if(i==0)caja=valor;else valorStock=valor;
+ if(i==0)caja=valor;else{
+ valorStock=valor;
+ if(d.Herramientas!=null&&!d.Herramientas.Split(',').Contains("Inventario"))tarjeta.Visible=false;
+ }
  }
  Controls.Add(cab);Controls.Add(lateral);
  }
+ class EstiloSector{
+ public string Titulo,Icono;
+ public int[] Prioridad;
+ public EstiloSector(string titulo,string icono,params int[] prioridad){Titulo=titulo;Icono=icono;Prioridad=prioridad;}
+ }
+ static readonly Dictionary<string,EstiloSector> portadas=new Dictionary<string,EstiloSector>{
+ {"tienda",new EstiloSector("Punto de venta","\uE7BF",0,13,14)},
+ {"distribucion",new EstiloSector("Despacho y cartera","\uE7B8",12,14,13)},
+ {"cocina",new EstiloSector("Sala y cocina","\uED56",7,10,0)},
+ {"reservas",new EstiloSector("Disponibilidad y reservas","\uE787",7,15,4)},
+ {"servicios",new EstiloSector("Agenda de proyectos","\uE821",8,6,15)},
+ {"salud",new EstiloSector("Agenda de atención","\uE95E",6,4,2)},
+ {"belleza",new EstiloSector("Agenda del salón","\uE8C6",6,0,11)},
+ {"obras",new EstiloSector("Control de obras","\uE90F",8,15,11)},
+ {"industria",new EstiloSector("Planta y suministros","\uE713",10,13,11)},
+ {"campo",new EstiloSector("Producción en campo","\uE81E",10,16,11)},
+ {"taller",new EstiloSector("Recepción de taller","\uE90F",9,16,15)},
+ {"rutas",new EstiloSector("Rutas y flota","\uE804",12,16,4)},
+ {"formacion",new EstiloSector("Actividades y agenda","\uE716",6,8,4)},
+ {"general",new EstiloSector("Resumen de actividad","\uE80F",0,1,2)}
+ };
+ static readonly string[] simbolos={"\uE7BF","\uE7B8","\uE8A5","\uE9D2","\uE716","\uE7C1","\uE787","\uE823","\uE821","\uE90F","\uE713","\uE8CC","\uE804","\uE7BA","\uE8C7","\uE8A1","\uE90F"};
+ string Indicador(int i){
+ switch(i){
+ case 0:return d.Movimientos.Count(o=>o.Fecha.Date==DateTime.Today&&(o.Concepto=="Venta de contado"||o.Credito>0))+" ventas hoy";
+ case 1:return d.Items.Count+" productos";
+ case 2:return d.Movimientos.Count(o=>o.Fecha.Date==DateTime.Today)+" asientos hoy";
+ case 3:return d.Movimientos.SelectMany(o=>o.Diario).Select(l=>l.Cuenta).Distinct(StringComparer.OrdinalIgnoreCase).Count()+" cuentas";
+ case 4:return d.Clientes.Count+" clientes";
+ case 5:return d.Proveedores.Count+" proveedores";
+ case 13:return d.Items.Count(x=>x.Stock<=0)+" sin stock";
+ case 14:return "L "+d.Movimientos.Select((o,k)=>o.Credito>0?d.Saldo(k+1):0).Sum().ToString("N2");
+ default:int cantidad=d.Tareas.Count(t=>t.Tipo==herramientas[i]&&t.Estado=="Pendiente");return cantidad+(cantidad==1?" pendiente":" pendientes");
+ }
+ }
+ void InicioSector(){
+ if(string.IsNullOrWhiteSpace(d.Rubro))return;
+ var estilo=portadas[Tema(d.Rubro).Sector];
+ var visibles=estilo.Prioridad.Concat(Enumerable.Range(0,herramientas.Length)).Distinct()
+ .Where(i=>tabs.TabPages.Cast<TabPage>().Any(p=>p.Text==paginas[i])).ToArray();
+ var inicio=new TabPage("Inicio"){BackColor=fondo,Padding=new Padding(22,18,22,18)};
+ var anteriores=tabs.TabPages.Cast<TabPage>().ToArray();
+ tabs.TabPages.Clear();tabs.TabPages.Add(inicio);tabs.TabPages.AddRange(anteriores);
+ var lienzo=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=3,RowCount=4,BackColor=fondo};
+ inicio.Controls.Add(lienzo);
+ for(int i=0;i<3;i++)lienzo.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,33.33f));
+ foreach(int alto in new[]{100,118,44})lienzo.RowStyles.Add(new RowStyle(SizeType.Absolute,alto));
+ lienzo.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+ var banda=new Panel{Dock=DockStyle.Fill,BackColor=verde,Margin=new Padding(5,0,5,10)};
+ lienzo.Controls.Add(banda,0,0);lienzo.SetColumnSpan(banda,3);
+ banda.Paint+=(s,e)=>{
+ var g=e.Graphics;
+ using(var brocha=new System.Drawing.Drawing2D.LinearGradientBrush(banda.ClientRectangle,verde,azul,0f))
+ g.FillRectangle(brocha,banda.ClientRectangle);
+ g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+ using(var pluma=new Pen(Color.FromArgb(40,Color.White),2))
+ for(int r=45;r<=155;r+=18)g.DrawEllipse(pluma,banda.Width-Px(69+r),Px(45-r),Px(2*r),Px(2*r));
+ };
+ var sello=TextoUI(banda,estilo.Icono,18,0,54,88,25,Color.White);sello.Font=new Font("Segoe MDL2 Assets",25);sello.BackColor=Color.Transparent;
+ TextoUI(banda,estilo.Titulo,78,11,445,37,18,Color.White,true).BackColor=Color.Transparent;
+ TextoUI(banda,d.Rubro+"   /   "+d.Empresa,80,48,500,26,10,Color.White).BackColor=Color.Transparent;
+ var tarjetas=new List<Button>();
+ foreach(int index in visibles.Take(3)){
+ int i=index;
+ var boton=new Button{Dock=DockStyle.Fill,Margin=new Padding(5,4,5,6),BackColor=Color.White,FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand,AccessibleName=herramientas[i]};
+ boton.FlatAppearance.BorderColor=Mezcla(Color.White,verde,20);
+ boton.FlatAppearance.MouseOverBackColor=Mezcla(Color.White,verde,7);
+ boton.Paint+=(s,e)=>{
+ var g=e.Graphics;
+ using(var icono=new Font("Segoe MDL2 Assets",13))
+ using(var texto=new Font("Segoe UI",10,FontStyle.Bold))
+ using(var numero=new Font("Segoe UI",14,FontStyle.Bold)){
+ TextRenderer.DrawText(g,simbolos[i],icono,new Point(Px(12),Px(16)),verde);
+ TextRenderer.DrawText(g,herramientas[i],texto,new Point(Px(41),Px(15)),verde);
+ TextRenderer.DrawText(g,(string)boton.Tag,numero,new Rectangle(Px(11),Px(44),boton.Width-Px(18),Px(45)),azul,TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter);
+ }
+ };
+ boton.Click+=(s,e)=>tabs.SelectedTab=tabs.TabPages.Cast<TabPage>().First(p=>p.Text==paginas[i]);
+ lienzo.Controls.Add(boton,tarjetas.Count,1);tarjetas.Add(boton);
+ }
+ var encabezado=new Label{Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft,Font=new Font("Segoe UI",12,FontStyle.Bold),ForeColor=azul};
+ lienzo.Controls.Add(encabezado,0,2);lienzo.SetColumnSpan(encabezado,3);
+ var agenda=new ListView{Dock=DockStyle.Fill,View=View.Details,FullRowSelect=true,BorderStyle=BorderStyle.None,HeaderStyle=ColumnHeaderStyle.Nonclickable,ForeColor=azul,Margin=new Padding(5)};
+ lienzo.Controls.Add(agenda,0,3);lienzo.SetColumnSpan(agenda,3);
+ agenda.Columns.Add("Fecha",150);agenda.Columns.Add("Herramienta",145);agenda.Columns.Add("Detalle",330);
+ agenda.Resize+=(s,e)=>agenda.Columns[2].Width=Math.Max(100,agenda.ClientSize.Width-agenda.Columns[0].Width-agenda.Columns[1].Width-24);
+ agenda.ItemActivate+=(s,e)=>{if(agenda.SelectedItems.Count>0)tabs.SelectedTab=(TabPage)agenda.SelectedItems[0].Tag;};
+ Action actualizar=()=>{
+ for(int i=0;i<tarjetas.Count;i++){tarjetas[i].Tag=Indicador(visibles[i]);tarjetas[i].Invalidate();}
+ agenda.Items.Clear();
+ var pendientes=d.Tareas.Where(t=>t.Estado=="Pendiente"&&visibles.Contains(Array.IndexOf(herramientas,t.Tipo))).OrderBy(t=>t.Fecha).ToList();
+ encabezado.Text=pendientes.Count>0?"Agenda pendiente   ·   "+pendientes.Count:"Herramientas disponibles";
+ foreach(var t in pendientes){
+ var fila=agenda.Items.Add(t.Fecha.ToString("dd/MM/yyyy HH:mm"));
+ fila.SubItems.Add(t.Tipo);fila.SubItems.Add(t.Detalle);
+ fila.Tag=tabs.TabPages.Cast<TabPage>().First(p=>p.Text==t.Tipo);
+ if(t.Fecha.Date<DateTime.Today)fila.ForeColor=Color.Firebrick;
+ }
+ if(pendientes.Count==0)foreach(int i in visibles){
+ var fila=agenda.Items.Add("Abrir  →");fila.ForeColor=verde;
+ fila.SubItems.Add(herramientas[i]);fila.SubItems.Add(Indicador(i));
+ fila.Tag=tabs.TabPages.Cast<TabPage>().First(p=>p.Text==paginas[i]);
+ }
+ };
+ inicio.Enter+=(s,e)=>actualizar();actualizar();
+ }
  void Navegacion(){
- var nombres=new List<string>{"Ventas","Inventario","Diario","Balance","Empresa","Clientes","Proveedores"};
- var iconos=new List<string>{"\uE7BF","\uE7B8","\uE8A5","\uE9D2","\uE80F","\uE716","\uE7C1"};if(tabs.TabCount==7){nombres.RemoveAt(4);iconos.RemoveAt(4);}
+ var nombres=new List<string>();
+ var iconos=new List<string>();
+
+ foreach(TabPage pagina in tabs.TabPages){
+ if(pagina.Text=="Configuración")continue;
+ if(pagina.Text=="Inicio"){nombres.Add("Inicio");iconos.Add("\uE80F");continue;}
+ int indice=Array.IndexOf(paginas,pagina.Text);
+ nombres.Add(indice<0?"Empresa":herramientas[indice]);
+ iconos.Add(indice<0?"\uE821":simbolos[indice]);
+ }
+  var menu=new Panel{Left=0,Top=142,Width=185,Height=Math.Max(80,lateral.Height-240),Anchor=AnchorStyles.Top|AnchorStyles.Bottom|AnchorStyles.Left,AutoScroll=true,BackColor=azul};
+ lateral.Controls.Add(menu);
+ perfil.BringToFront();
+ Action ajustarMenu=()=>menu.Height=Math.Max(Px(50),lateral.ClientSize.Height-perfil.Height-menu.Top-Px(4));
+ lateral.SizeChanged+=(s,e)=>ajustarMenu();Shown+=(s,e)=>ajustarMenu();
  var botones=new List<Button>();
  for(int i=0;i<nombres.Count;i++){
  int pos=i;
- var b=new Button{AccessibleName=nombres[i],Left=10,Top=145+i*47,Width=165,Height=44,FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand,TabStop=true,BackColor=azul};
+ var b=new Button{AccessibleName=nombres[i],Left=3,Top=i*47,Width=160,Height=44,FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand,TabStop=true,BackColor=azul};
  b.FlatAppearance.BorderSize=0;b.FlatAppearance.MouseOverBackColor=Color.FromArgb(36,58,88);
  b.Paint+=(s,e)=>{
  bool actual=tabs.SelectedIndex==pos;
@@ -334,10 +464,10 @@ class App:Form {
  }
  };
  b.Click+=(s,e)=>tabs.SelectedIndex=pos;
- botones.Add(b);lateral.Controls.Add(b);
+ botones.Add(b);menu.Controls.Add(b);
  }
  Action refrescar=()=>{
- perfil.BackColor=tabs.SelectedIndex==tabs.TabCount-1?Color.FromArgb(16,75,84):Color.FromArgb(22,44,71);perfil.Invalidate();
+ perfil.BackColor=tabs.SelectedIndex==tabs.TabCount-1?verde:azul;perfil.Invalidate();
  titulo.Text=tabs.TabPages[Math.Max(0,tabs.SelectedIndex)].Text;
  for(int i=0;i<botones.Count;i++){botones[i].BackColor=i==tabs.SelectedIndex?verde:azul;botones[i].Invalidate();}
  };
@@ -478,9 +608,9 @@ class App:Form {
  };
  grid.DefaultCellStyle.Padding=new Padding(6,0,6,0);
  grid.DefaultCellStyle.SelectionForeColor=verde;
- grid.ColumnHeadersDefaultCellStyle.BackColor=Color.FromArgb(227,235,245);
+ grid.ColumnHeadersDefaultCellStyle.BackColor=Mezcla(Color.White,verde,15);
  grid.AlternatingRowsDefaultCellStyle.BackColor=Color.FromArgb(248,250,253);
- grid.DefaultCellStyle.SelectionBackColor=Color.FromArgb(220,246,241);
+ grid.DefaultCellStyle.SelectionBackColor=Mezcla(Color.White,verde,12);
  page.Controls.Add(grid);page.Controls.Add(barra);return barra;
  }
  static Label Rotulo(Control p,string s){
@@ -541,7 +671,10 @@ class App:Form {
  AutoScaleMode=AutoScaleMode.None;
  operador=activo==null?"Prueba":activo.Nombre;
  d=Datos.Leer(file);
- Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);Text="GALIA 0.2.4 | Piloto · Sin emisión fiscal · RTN "+d.RTN;Font=fuente;Size=new Size(1150,730);MinimumSize=new Size(920,640);StartPosition=FormStartPosition.CenterScreen;
+ verde=Tema(d.Rubro).Acento;
+ azul=Mezcla(verde,Color.FromArgb(12,20,37),62);
+ fondo=Mezcla(Color.White,verde,6);
+ Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);Text="GALIA 0.2.16 | Piloto · Sin emisión fiscal · RTN "+d.RTN;Font=fuente;Size=new Size(1150,730);MinimumSize=new Size(920,640);StartPosition=FormStartPosition.CenterScreen;
  Controls.Add(tabs);
  Cabecera(activo);
  var v=Pagina("Ventas",out carrito);
@@ -649,15 +782,21 @@ class App:Form {
  if(!System.Text.RegularExpressions.Regex.IsMatch(rtn.Text,"^[0-9]{14}$"))throw new Exception("Ingrese 14 dígitos de RTN.");
  Confirmar(()=>{d.Empresa=Req(empresa);d.RTN=rtn.Text;d.Ciudad=ciudad.Text.Trim();d.Telefono=telefono.Text.Trim();});rtn.ReadOnly=true;
  });
+ Boton(config,"Rubro y herramientas",()=>{
+ var cambios=new Datos{Rubro=d.Rubro,Herramientas=d.Herramientas};
+ if(!Asistente(cambios,false))return;
+ Confirmar(()=>{d.Rubro=cambios.Rubro;d.Herramientas=cambios.Herramientas;});
+ MessageBox.Show("La selección se aplicará al volver a abrir la empresa.","GALIA");
+ });
  Boton(config,"Crear empresa",()=>{
  if(NuevaEmpresa()!=null)MessageBox.Show("Empresa creada. Cierre y vuelva a abrir GALIA para seleccionarla.","GALIA");
  });
  Boton(config,"Crear respaldo",()=>{using(var s=new SaveFileDialog{Filter="Libros XML|*.xml",FileName="GALIA-"+d.RTN+"-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".xml"})if(s.ShowDialog()==DialogResult.OK)File.Copy(file,s.FileName,false);});
  Rotulo(config,"Uso interno · No emite facturas fiscales. Datos locales en "+file);
  }else{tabs.TabPages.RemoveAt(4);}
- DirectorioUI(false);DirectorioUI(true);Preferencias(activo);
- tabs.SelectedIndex=0;Navegacion();Actualizar();if(d.Empresa==""&&tabs.TabCount==8)tabs.SelectedIndex=4;
- tabs.SelectedIndexChanged+=(s,e)=>{if(tabs.SelectedIndex==0)scan.Focus();};escalaUI=EscalarVentana(this);
+ DirectorioUI(false);DirectorioUI(true);Operaciones();Preferencias(activo);AplicarHerramientas();InicioSector();
+ tabs.SelectedIndex=0;Navegacion();Actualizar();if(d.Empresa==""&&tabs.TabPages.Cast<TabPage>().Any(x=>x.Text=="Empresa y respaldo"))tabs.SelectedTab=tabs.TabPages.Cast<TabPage>().First(x=>x.Text=="Empresa y respaldo");
+ tabs.SelectedIndexChanged+=(s,e)=>{if(tabs.SelectedTab!=null&&tabs.SelectedTab.Text=="Ventas")scan.Focus();};escalaUI=EscalarVentana(this);
  }
  bool salirSesion;
  void DirectorioUI(bool proveedor){
@@ -1098,9 +1237,252 @@ class App:Form {
  return f.ShowDialog()==DialogResult.OK?elegido:null;
  }
  }
+ static readonly string[] herramientas={"Ventas","Inventario","Diario","Balance","Clientes","Proveedores","Citas","Reservas","Proyectos","Órdenes","Producción","Compras","Entregas","Reposición","Cobranza","Cotizaciones","Mantenimiento"};
+ static readonly string[] paginas=herramientas.Select(x=>x=="Balance"?"Balance de comprobación":x).ToArray();
+ class Perfil{
+ public Color Acento;
+ public string Lista;
+ public string Sector;
+ public Perfil(int color,string sector,string lista){Sector=sector;Acento=Color.FromArgb(255,Color.FromArgb(color));Lista=lista;}
+ }
+ static readonly Dictionary<string,Perfil> rubros=new Dictionary<string,Perfil>(StringComparer.OrdinalIgnoreCase){
+ {"Comercio minorista",new Perfil(0x006D82,"tienda","Ventas,Inventario,Diario,Clientes,Proveedores,Compras,Reposición,Cobranza")},
+ {"Supermercados",new Perfil(0x006D82,"tienda","Ventas,Inventario,Diario,Clientes,Proveedores,Compras,Reposición,Cobranza")},
+ {"Pulperías y abarroterías",new Perfil(0x006D82,"tienda","Ventas,Inventario,Diario,Clientes,Proveedores,Compras,Reposición,Cobranza")},
+ {"Tiendas de ropa",new Perfil(0x006D82,"tienda","Ventas,Inventario,Diario,Clientes,Proveedores,Compras,Reposición,Cobranza")},
+ {"Librerías y papelerías",new Perfil(0x006D82,"tienda","Ventas,Inventario,Diario,Clientes,Proveedores,Compras,Reposición,Cobranza")},
+ {"Farmacias",new Perfil(0x006D82,"tienda","Ventas,Inventario,Diario,Clientes,Proveedores,Compras,Reposición,Cobranza")},
+ {"Ferreterías",new Perfil(0x006D82,"tienda","Ventas,Inventario,Diario,Clientes,Proveedores,Compras,Reposición,Cobranza")},
+ {"Comercio mayorista",new Perfil(0x2557A0,"distribucion","Ventas,Inventario,Diario,Balance,Clientes,Proveedores,Compras,Entregas,Reposición,Cobranza,Cotizaciones")},
+ {"Distribución",new Perfil(0x2557A0,"distribucion","Ventas,Inventario,Diario,Balance,Clientes,Proveedores,Compras,Entregas,Reposición,Cobranza,Cotizaciones")},
+ {"Importación y exportación",new Perfil(0x2557A0,"distribucion","Ventas,Inventario,Diario,Balance,Clientes,Proveedores,Compras,Entregas,Reposición,Cobranza,Cotizaciones")},
+ {"Comercio electrónico",new Perfil(0x2557A0,"distribucion","Ventas,Inventario,Diario,Balance,Clientes,Proveedores,Compras,Entregas,Reposición,Cobranza,Cotizaciones")},
+ {"Restaurantes y cafeterías",new Perfil(0xA34320,"cocina","Ventas,Inventario,Diario,Balance,Clientes,Proveedores,Reservas,Producción,Compras")},
+ {"Panaderías y reposterías",new Perfil(0xA34320,"cocina","Ventas,Inventario,Diario,Balance,Clientes,Proveedores,Reservas,Producción,Compras")},
+ {"Catering y eventos",new Perfil(0xA34320,"cocina","Ventas,Inventario,Diario,Balance,Clientes,Proveedores,Reservas,Producción,Compras")},
+ {"Hoteles y hospedajes",new Perfil(0x8B3861,"reservas","Diario,Balance,Clientes,Reservas,Cotizaciones")},
+ {"Turismo y excursiones",new Perfil(0x8B3861,"reservas","Diario,Balance,Clientes,Reservas,Cotizaciones")},
+ {"Alquiler de vehículos",new Perfil(0x8B3861,"reservas","Diario,Balance,Clientes,Reservas,Cotizaciones")},
+ {"Salones de eventos",new Perfil(0x8B3861,"reservas","Diario,Balance,Clientes,Reservas,Cotizaciones")},
+ {"Servicios profesionales",new Perfil(0x64419A,"servicios","Diario,Balance,Clientes,Citas,Proyectos,Cotizaciones")},
+ {"Consultoría",new Perfil(0x64419A,"servicios","Diario,Balance,Clientes,Citas,Proyectos,Cotizaciones")},
+ {"Servicios legales",new Perfil(0x64419A,"servicios","Diario,Balance,Clientes,Citas,Proyectos,Cotizaciones")},
+ {"Despachos contables",new Perfil(0x64419A,"servicios","Diario,Balance,Clientes,Citas,Proyectos,Cotizaciones")},
+ {"Arquitectura",new Perfil(0x64419A,"servicios","Diario,Balance,Clientes,Citas,Proyectos,Cotizaciones")},
+ {"Desarrollo de software",new Perfil(0x64419A,"servicios","Diario,Balance,Clientes,Citas,Proyectos,Cotizaciones")},
+ {"Publicidad y diseño",new Perfil(0x64419A,"servicios","Diario,Balance,Clientes,Citas,Proyectos,Cotizaciones")},
+ {"Clínicas médicas",new Perfil(0x00756B,"salud","Diario,Balance,Clientes,Citas")},
+ {"Odontología",new Perfil(0x00756B,"salud","Diario,Balance,Clientes,Citas")},
+ {"Psicología",new Perfil(0x00756B,"salud","Diario,Balance,Clientes,Citas")},
+ {"Fisioterapia",new Perfil(0x00756B,"salud","Diario,Balance,Clientes,Citas")},
+ {"Servicios veterinarios",new Perfil(0x00756B,"salud","Diario,Balance,Clientes,Citas")},
+ {"Salones de belleza",new Perfil(0x9B326A,"belleza","Ventas,Inventario,Clientes,Proveedores,Citas,Compras")},
+ {"Barberías",new Perfil(0x9B326A,"belleza","Ventas,Inventario,Clientes,Proveedores,Citas,Compras")},
+ {"Spa y estética",new Perfil(0x9B326A,"belleza","Ventas,Inventario,Clientes,Proveedores,Citas,Compras")},
+ {"Construcción",new Perfil(0x8A5511,"obras","Inventario,Diario,Balance,Clientes,Proveedores,Proyectos,Compras,Cotizaciones")},
+ {"Ingeniería civil",new Perfil(0x8A5511,"obras","Inventario,Diario,Balance,Clientes,Proveedores,Proyectos,Compras,Cotizaciones")},
+ {"Instalaciones eléctricas",new Perfil(0x8A5511,"obras","Inventario,Diario,Balance,Clientes,Proveedores,Proyectos,Compras,Cotizaciones")},
+ {"Bienes raíces",new Perfil(0x8A5511,"obras","Inventario,Diario,Balance,Clientes,Proveedores,Proyectos,Compras,Cotizaciones")},
+ {"Manufactura",new Perfil(0x465B89,"industria","Inventario,Diario,Balance,Clientes,Proveedores,Producción,Compras,Reposición")},
+ {"Industria textil",new Perfil(0x465B89,"industria","Inventario,Diario,Balance,Clientes,Proveedores,Producción,Compras,Reposición")},
+ {"Carpintería",new Perfil(0x465B89,"industria","Inventario,Diario,Balance,Clientes,Proveedores,Producción,Compras,Reposición")},
+ {"Metalurgia",new Perfil(0x465B89,"industria","Inventario,Diario,Balance,Clientes,Proveedores,Producción,Compras,Reposición")},
+ {"Imprentas",new Perfil(0x465B89,"industria","Inventario,Diario,Balance,Clientes,Proveedores,Producción,Compras,Reposición")},
+ {"Agricultura y ganadería",new Perfil(0x367029,"campo","Inventario,Diario,Balance,Clientes,Proveedores,Producción,Compras,Mantenimiento")},
+ {"Caficultura",new Perfil(0x367029,"campo","Inventario,Diario,Balance,Clientes,Proveedores,Producción,Compras,Mantenimiento")},
+ {"Pesca y acuicultura",new Perfil(0x367029,"campo","Inventario,Diario,Balance,Clientes,Proveedores,Producción,Compras,Mantenimiento")},
+ {"Avicultura",new Perfil(0x367029,"campo","Inventario,Diario,Balance,Clientes,Proveedores,Producción,Compras,Mantenimiento")},
+ {"Viveros",new Perfil(0x367029,"campo","Inventario,Diario,Balance,Clientes,Proveedores,Producción,Compras,Mantenimiento")},
+ {"Talleres mecánicos",new Perfil(0xAD332C,"taller","Ventas,Inventario,Clientes,Proveedores,Órdenes,Compras,Reposición,Cotizaciones,Mantenimiento")},
+ {"Reparación de celulares",new Perfil(0xAD332C,"taller","Ventas,Inventario,Clientes,Proveedores,Órdenes,Compras,Reposición,Cotizaciones,Mantenimiento")},
+ {"Soporte técnico",new Perfil(0xAD332C,"taller","Ventas,Inventario,Clientes,Proveedores,Órdenes,Compras,Reposición,Cotizaciones,Mantenimiento")},
+ {"Refrigeración",new Perfil(0xAD332C,"taller","Ventas,Inventario,Clientes,Proveedores,Órdenes,Compras,Reposición,Cotizaciones,Mantenimiento")},
+ {"Transporte y logística",new Perfil(0x305D72,"rutas","Diario,Balance,Clientes,Proveedores,Entregas,Mantenimiento")},
+ {"Mensajería y paquetería",new Perfil(0x305D72,"rutas","Diario,Balance,Clientes,Proveedores,Entregas,Mantenimiento")},
+ {"Transporte de pasajeros",new Perfil(0x305D72,"rutas","Diario,Balance,Clientes,Proveedores,Entregas,Mantenimiento")},
+ {"Educación y academias",new Perfil(0x574587,"formacion","Diario,Balance,Clientes,Citas,Proyectos")},
+ {"Gimnasios y deportes",new Perfil(0x574587,"formacion","Diario,Balance,Clientes,Citas,Proyectos")},
+ {"Organizaciones sin fines de lucro",new Perfil(0x574587,"formacion","Diario,Balance,Clientes,Citas,Proyectos")},
+ {"Otro",new Perfil(0x007766,"general","Ventas,Inventario,Diario,Balance,Clientes,Proveedores")},
+ };
+ static Perfil Tema(string nombre){
+ Perfil p;
+ return rubros.TryGetValue((nombre??"").Trim(),out p)?p:rubros["Otro"];
+ }
+ static Color Mezcla(Color a,Color b,int porcentaje){
+ int otro=100-porcentaje;
+ return Color.FromArgb((a.R*otro+b.R*porcentaje)/100,(a.G*otro+b.G*porcentaje)/100,(a.B*otro+b.B*porcentaje)/100);
+ }
+ static readonly Dictionary<string,string[]> requiere=new Dictionary<string,string[]>{
+ {"Ventas",new[]{"Inventario"}},{"Citas",new[]{"Clientes"}},{"Reservas",new[]{"Clientes"}},
+ {"Proyectos",new[]{"Clientes"}},{"Órdenes",new[]{"Clientes","Inventario"}},
+ {"Producción",new[]{"Inventario"}},{"Compras",new[]{"Proveedores","Inventario"}},
+ {"Entregas",new[]{"Clientes"}},{"Reposición",new[]{"Inventario"}},
+ {"Cobranza",new[]{"Diario","Clientes"}},{"Cotizaciones",new[]{"Clientes"}}
+ };
+ static void Dependencias(HashSet<string> seleccion,string nombre,bool activo){
+ if(activo){
+ seleccion.Add(nombre);
+ if(requiere.ContainsKey(nombre))foreach(string padre in requiere[nombre])Dependencias(seleccion,padre,true);
+ }else{
+ seleccion.Remove(nombre);
+ foreach(var par in requiere.Where(x=>x.Value.Contains(nombre)))Dependencias(seleccion,par.Key,false);
+ }
+ }
+ void AplicarHerramientas(){
+ if(d.Herramientas==null)return;
+ var seleccion=d.Herramientas.Split(',');
+ foreach(TabPage pagina in tabs.TabPages.Cast<TabPage>().ToArray()){
+ int i=Array.IndexOf(paginas,pagina.Text);
+ if(i>=0&&!seleccion.Contains(herramientas[i])){
+ tabs.TabPages.Remove(pagina);
+ Disposed+=(s,e)=>pagina.Dispose();
+ }
+ }
+ }
+ static readonly string[] campos={"Motivo de la cita","Mesa, habitación o recurso","Proyecto y alcance","Equipo y trabajo solicitado","Lote de producción","Referencia de compra","Destino y guía","","","Producto o servicio","Activo y tarea"};
+ void Operaciones(){
+ if(d.Herramientas==null)return;
+ foreach(string tipo in herramientas.Skip(6).Where(x=>d.Herramientas.Split(',').Contains(x)))PanelOperacion(tipo);
+ }
+ void PanelOperacion(string tipo){
+ DataGridView tabla;
+ var barra=Pagina(tipo,out tabla);
+ var pagina=tabla.Parent;
+ if(tipo=="Reposición"){
+ var limite=new NumericUpDown{Maximum=1000000,Value=5,Width=90,Margin=new Padding(5,8,5,5)};
+ Rotulo(barra,"Existencias iguales o inferiores a");barra.Controls.Add(limite);
+ Action listar=()=>tabla.DataSource=d.Items.Where(i=>i.Stock<=limite.Value).OrderBy(i=>i.Stock).Select(i=>new{i.Codigo,i.Producto,i.Stock,i.Costo}).ToList();
+ limite.ValueChanged+=(s,e)=>listar();pagina.Enter+=(s,e)=>listar();listar();return;
+ }
+ if(tipo=="Cobranza"){
+ Action listar=()=>tabla.DataSource=d.Movimientos.Select((v,i)=>new{Venta=i+1,v.Cliente,v.Fecha,v.Credito,Saldo=v.Credito>0?d.Saldo(i+1):0}).Where(x=>x.Saldo>0).ToList();
+ Boton(barra,"Registrar abono",()=>{Cobranza();listar();});
+ Boton(barra,"Reporte de cobros",ReporteCobros);pagina.Enter+=(s,e)=>listar();listar();return;
+ }
+ string campo=campos[Array.IndexOf(herramientas,tipo)-6];
+ var abiertos=new CheckBox{Text="Solo pendientes",AutoSize=true,Margin=new Padding(10,10,6,6)};
+ Action refrescar=()=>{
+ tabla.DataSource=d.Tareas.Where(x=>x.Tipo==tipo&&(!abiertos.Checked||x.Estado=="Pendiente")).OrderBy(x=>x.Fecha)
+ .Select(x=>new{x.Id,x.Fecha,x.Detalle,x.Contacto,x.Producto,x.Unidades,x.Importe,x.Estado}).ToList();
+ if(tabla.Columns.Count==0)return;
+ tabla.Columns["Id"].Visible=false;
+ tabla.Columns["Fecha"].DefaultCellStyle.Format="dd/MM/yyyy HH:mm";
+ tabla.Columns["Fecha"].FillWeight=155;
+ tabla.Columns["Detalle"].FillWeight=160;
+ tabla.Columns["Importe"].DefaultCellStyle.Format="N2";
+ tabla.Columns["Contacto"].Visible=tipo!="Producción"&&tipo!="Mantenimiento";
+ tabla.Columns["Producto"].Visible=tabla.Columns["Unidades"].Visible=ConProducto(tipo);
+ };
+ Boton(barra,"Nuevo registro",()=>{NuevaTarea(tipo,campo);refrescar();});
+ Action<string> estado=valor=>{
+ if(tabla.CurrentRow==null)throw new Exception("Seleccione un registro.");
+ var tarea=d.Tareas.Single(x=>x.Id==(string)tabla.CurrentRow.Cells["Id"].Value);
+ Confirmar(()=>tarea.Estado=valor);refrescar();
+ };
+ Boton(barra,"Completar",()=>estado("Completado"));Boton(barra,"Cancelar",()=>estado("Cancelado"));Boton(barra,"Reabrir",()=>estado("Pendiente"));
+ barra.Controls.Add(abiertos);abiertos.CheckedChanged+=(s,e)=>refrescar();
+ barra.SetFlowBreak(abiertos,true);
+ Rotulo(barra,campo+"  ·  Planificación en L. No modifica existencias ni genera asientos.");
+ pagina.Enter+=(s,e)=>refrescar();refrescar();
+ }
+ static bool ConProducto(string tipo){return tipo=="Producción"||tipo=="Compras"||tipo=="Órdenes";}
+ void NuevaTarea(string tipo,string campo){
+ FlowLayoutPanel panel;
+ using(var f=Dialogo(tipo+" · Nuevo registro",440,out panel)){
+ var descripcion=Fila(panel,campo);
+ Rotulo(panel,"Fecha y hora");
+ var fecha=new DateTimePicker{Format=DateTimePickerFormat.Custom,CustomFormat="dd/MM/yyyy HH:mm",Width=230};
+ panel.Controls.Add(fecha);panel.SetFlowBreak(fecha,true);
+ var contacto=new ComboBox{Width=290,DropDownStyle=ComboBoxStyle.DropDownList};
+ bool compra=tipo=="Compras",cliente=tipo!="Producción"&&tipo!="Mantenimiento"&&!compra;
+ if(cliente||compra){
+ Rotulo(panel,compra?"Proveedor":"Cliente");
+ contacto.Items.AddRange(d.Directorio(compra).Select(x=>x.Nombre).ToArray());
+ if(contacto.Items.Count==0)throw new Exception(compra?"Agregue un proveedor en Proveedores.":"Agregue un cliente en Clientes.");
+ panel.Controls.Add(contacto);panel.SetFlowBreak(contacto,true);
+ }
+ var producto=new ComboBox{Width=300,DropDownStyle=ComboBoxStyle.DropDownList};
+ var cantidad=new NumericUpDown{Minimum=1,Maximum=1000000};
+ if(ConProducto(tipo)){
+ Rotulo(panel,tipo=="Órdenes"?"Repuesto opcional":"Producto");
+ producto.Items.AddRange(d.Items.Select(i=>i.Codigo+" · "+i.Producto).ToArray());
+ if(producto.Items.Count==0&&tipo!="Órdenes")throw new Exception("Agregue un producto en Inventario.");
+ panel.Controls.Add(producto);panel.SetFlowBreak(producto,true);
+ Rotulo(panel,"Unidades");panel.Controls.Add(cantidad);panel.SetFlowBreak(cantidad,true);
+ }
+ var importe=Fila(panel,"Importe previsto (L)");importe.Text="0";
+ Boton(panel,"Guardar",()=>{
+ if((cliente||compra)&&contacto.SelectedIndex<0)throw new Exception("Seleccione el contacto.");
+ if(ConProducto(tipo)&&tipo!="Órdenes"&&producto.SelectedIndex<0)throw new Exception("Seleccione el producto.");
+ decimal monto;
+ if(!decimal.TryParse(importe.Text,out monto)||monto<0||monto!=Math.Round(monto,2))throw new Exception("Revise el importe.");
+ var tarea=new Tarea{Tipo=tipo,Detalle=Req(descripcion),Fecha=fecha.Value,Contacto=contacto.Text,Producto=producto.Text,Unidades=producto.SelectedIndex<0?0:(int)cantidad.Value,Importe=monto};
+ Confirmar(()=>d.Tareas.Add(tarea));f.DialogResult=DialogResult.OK;
+ });
+ MostrarDialogo(f,this);
+ }
+ }
+ static bool Asistente(Datos datos,bool nueva){
+ FlowLayoutPanel panel;
+ using(var f=Dialogo(nueva?"2 de 2 · Rubro y herramientas":"Rubro y herramientas",536,out panel)){
+ var texto=Rotulo(panel,"Elige el rubro de la empresa o escribe uno propio.");
+ panel.SetFlowBreak(texto,true);
+ var rubro=new ComboBox{Width=455,MaxLength=90,Text=datos.Rubro,Margin=new Padding(6)};
+ rubro.Items.AddRange(rubros.Keys.OrderBy(x=>x).ToArray());panel.Controls.Add(rubro);panel.SetFlowBreak(rubro,true);
+ rubro.AutoCompleteMode=AutoCompleteMode.SuggestAppend;rubro.AutoCompleteSource=AutoCompleteSource.ListItems;
+ var muestra=Rotulo(panel,"");muestra.AutoSize=false;muestra.Size=new Size(455,38);muestra.ForeColor=Color.White;muestra.TextAlign=ContentAlignment.MiddleLeft;panel.SetFlowBreak(muestra,true);
+ var nota=Rotulo(panel,"Al quitar un requisito se desactivan sus herramientas.");
+ panel.SetFlowBreak(nota,true);
+ var listaPanel=new FlowLayoutPanel{Width=470,Height=255,AutoScroll=true,FlowDirection=FlowDirection.TopDown,WrapContents=false};
+ panel.Controls.Add(listaPanel);panel.SetFlowBreak(listaPanel,true);
+ string[] detalle={"Registrar ventas","Productos y existencias","Asientos contables","Saldos por cuenta","Directorio de clientes","Directorio de proveedores","Agendar atención","Mesas, habitaciones y recursos","Plazos y presupuesto","Trabajos y repuestos","Planificar lotes","Pedidos a proveedores","Destinos y guías","Alertas de existencias bajas","Saldos y abonos","Presupuestos por cliente","Programar revisiones"};
+ var opciones=new List<CheckBox>();
+ bool cambiando=false;
+ Action<HashSet<string>> pintar=seleccion=>{
+ cambiando=true;
+ var color=Tema(rubro.Text).Acento;
+ muestra.BackColor=color;muestra.Text="    "+(rubro.Text.Trim()==""?"GALIA":rubro.Text)+"   ·   "+seleccion.Count+" herramientas";
+ for(int i=0;i<opciones.Count;i++){
+ var op=opciones[i];op.Checked=seleccion.Contains(herramientas[i]);
+ op.BackColor=op.Checked?Mezcla(Color.White,color,13):Color.FromArgb(245,247,250);
+ op.ForeColor=op.Checked?color:azul;
+ }
+ cambiando=false;
+ };
+ Func<HashSet<string>> actuales=()=>new HashSet<string>(herramientas.Where((h,i)=>opciones[i].Checked));
+ for(int i=0;i<herramientas.Length;i++){
+ string h=herramientas[i];
+ string requisito=requiere.ContainsKey(h)?"\r\nRequiere "+string.Join(" y ",requiere[h]):"";
+ var opcion=new CheckBox{Text=h+"   ·   "+detalle[i]+requisito,Width=427,Height=requisito==""?36:54,Padding=new Padding(8,0,0,0),Cursor=Cursors.Hand};
+ listaPanel.Controls.Add(opcion);opciones.Add(opcion);
+ opcion.CheckedChanged+=(s,e)=>{
+ if(cambiando)return;
+ var conjunto=actuales();Dependencias(conjunto,h,opcion.Checked);pintar(conjunto);
+ };
+ }
+ pintar(new HashSet<string>((datos.Herramientas??rubros["Otro"].Lista).Split(',')));
+ rubro.TextChanged+=(s,e)=>{
+ Perfil p;
+ if(rubros.TryGetValue(rubro.Text.Trim(),out p))pintar(new HashSet<string>(p.Lista.Split(',')));
+ else pintar(actuales());
+ };
+ Boton(panel,"Sugerir",()=>pintar(new HashSet<string>(Tema(rubro.Text).Lista.Split(','))));
+ Boton(panel,nueva?"Atrás":"Cancelar",()=>f.DialogResult=DialogResult.Cancel);
+ Boton(panel,nueva?"Crear empresa":"Guardar selección",()=>{
+ string actividad=rubro.Text.Trim();
+ if(actividad=="")throw new Exception("Indique el rubro de la empresa.");
+ var lista=herramientas.Where((h,i)=>opciones[i].Checked).ToArray();
+ if(lista.Length==0)throw new Exception("Seleccione al menos una herramienta.");
+ if(nueva&&MessageBox.Show("¿Crear "+datos.Empresa+" con RTN "+datos.RTN+"? El RTN quedará fijo.","Confirmar",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+ datos.Rubro=actividad;datos.Herramientas=string.Join(",",lista);f.DialogResult=DialogResult.OK;
+ });
+ EscalarVentana(f);return f.ShowDialog()==DialogResult.OK;
+ }
+ }
  static string NuevaEmpresa(){
  FlowLayoutPanel panel;
- using(var f=Dialogo("Crear empresa",490,out panel)){
+ using(var f=Dialogo("1 de 2 · Datos de la empresa",490,out panel)){
  var nombre=Fila(panel,"Nombre de la empresa");
  var rtn=Fila(panel,"RTN");rtn.MaxLength=14;
  var ciudad=Fila(panel,"Ciudad");
@@ -1111,13 +1493,13 @@ class App:Form {
  var repetir=Fila(panel,"Confirmar contraseña",true);
  var ayuda=Rotulo(panel,"Contraseña de al menos 10 caracteres.");panel.SetFlowBreak(ayuda,true);
  string creada=null;
- Boton(panel,"Crear empresa",()=>{
+ Boton(panel,"Siguiente: rubro y herramientas",()=>{
  string id=Req(rtn),nueva=Libro(dir,id),original=Path.Combine(dir,"libros.xml");
  var datos=new Datos{RTN=id,Empresa=Req(nombre),Ciudad=ciudad.Text.Trim(),Telefono=telefono.Text.Trim()};
  if(File.Exists(nueva)||(File.Exists(original)&&Datos.Leer(original).RTN==id))throw new Exception("Este RTN ya existe.");
  if(clave.Text!=repetir.Text)throw new Exception("Las contraseñas no coinciden.");
  datos.Usuarios.Add(Usuario.Crear(Req(usuario),clave.Text,true));
- if(MessageBox.Show("¿Crear empresa con RTN "+id+"? El RTN quedará fijo.","Confirmar",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+ if(!Asistente(datos,true))return;
  Directory.CreateDirectory(Path.GetDirectoryName(nueva));
  using(var l=File.Open(nueva+".lock",FileMode.OpenOrCreate,FileAccess.Write,FileShare.None)){
  if(File.Exists(nueva))throw new Exception("La empresa ya existe.");
@@ -1178,7 +1560,7 @@ class App:Form {
  static void FondoOndas(Panel panel,Graphics g,bool principal=false){
  g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
  g.ScaleTransform(panel.Width/880f,panel.Height/132f);
- using(var degradado=new System.Drawing.Drawing2D.LinearGradientBrush(new Point(0,0),new Point(880,100),Color.FromArgb(10,21,49),Color.FromArgb(15,73,99)))
+ using(var degradado=new System.Drawing.Drawing2D.LinearGradientBrush(new Point(0,0),new Point(880,100),principal?azul:Color.FromArgb(10,21,49),principal?verde:Color.FromArgb(15,73,99)))
  g.FillRectangle(degradado,0,0,882,134);
  if(principal){g.TranslateTransform(90,0);g.ScaleTransform(.67f,1);}for(int i=0;i<34;i++){
  using(var linea=new Pen(Color.FromArgb(35+i*3,50,224,206),.8f))
@@ -1366,7 +1748,39 @@ t.SelectedIndex=2;c.Text="10,05";r.Text="10";if(pr.Text!="11.06"||!f.Text.EndsWi
 r.Text="-1";if(pr.Text!="")return 13;
 r.Text="0";if(pr.Text!="10.05")return 14;
 r.Text="";pr.Text="20";c.Text="12";if(pr.ReadOnly||pr.Text!="20")return 15;
-ui.filtro.Text="0015";if(ui.productos.Rows.Count!=1)return 21;ui.filtro.Clear();ui.cesta.Add("0015",1);ui.Actualizar();if(ui.carrito.DataSource==null||ui.tabs.TabCount!=8)return 8;}using(var normal=new App(new Usuario{Nombre="Operador"})){if(normal.tabs.TabCount!=7||normal.tabs.TabPages[6].Text!="Configuración")return 20;}File.Delete(path);File.Delete(path+".bak");Directory.Delete(Path.GetDirectoryName(path));Directory.Delete(Path.GetDirectoryName(otro));Directory.Delete(raiz);
+ui.filtro.Text="0015";if(ui.productos.Rows.Count!=1)return 21;ui.filtro.Clear();ui.cesta.Add("0015",1);ui.Actualizar();if(ui.carrito.DataSource==null||ui.tabs.TabCount!=8)return 8;}using(var normal=new App(new Usuario{Nombre="Operador"})){if(normal.tabs.TabCount!=7||normal.tabs.TabPages[6].Text!="Configuración")return 20;}
+ rec.Rubro="Servicios profesionales";rec.Herramientas=rubros[rec.Rubro].Lista;rec.Guardar(path);
+ if(Datos.Leer(path).Rubro!=rec.Rubro)return 22;
+ using(var parcial=new App(new Usuario{Nombre="Operador"})){
+ var handle=parcial.Handle;
+ if(!parcial.tabs.TabPages.Cast<TabPage>().Select(p=>p.Text).SequenceEqual(new[]{"Inicio","Diario","Balance de comprobación","Clientes","Citas","Proyectos","Cotizaciones","Configuración"}))return 23;
+ }
+ foreach(var perfil in rubros.Values){
+ if(!portadas.ContainsKey(perfil.Sector))return 37;
+ var sugeridas=perfil.Lista.Split(',');
+ if(sugeridas.Except(herramientas).Any())return 31;
+ foreach(var regla in requiere)if(sugeridas.Contains(regla.Key)&&regla.Value.Except(sugeridas).Any())return 32;
+ }
+ foreach(var regla in requiere){
+ var pruebaSeleccion=new HashSet<string>();
+ Dependencias(pruebaSeleccion,regla.Key,true);
+ if(regla.Value.Except(pruebaSeleccion).Any())return 33;
+ Dependencias(pruebaSeleccion,regla.Value[0],false);
+ if(pruebaSeleccion.Contains(regla.Key))return 34;
+ }
+ rec.Herramientas=string.Join(",",herramientas);
+ rec.Rubro="Construcción";
+ rec.Tareas.Add(new Tarea{Tipo="Compras",Detalle="Material",Importe=120,Fecha=DateTime.Today});
+ rec.Guardar(path);
+ if(Datos.Leer(path).Tareas.Single().Importe!=120)return 35;
+ using(var completa=new App()){
+ var handle=completa.Handle;
+ if(completa.tabs.TabCount!=herramientas.Length+3||verde!=Tema(rec.Rubro).Acento)return 36;
+ foreach(TabPage page in completa.tabs.TabPages){completa.tabs.SelectedTab=page;var h=page.Handle;}
+ }
+ rec.Herramientas="Proveedores";rec.Guardar(path);
+ using(var admin=new App()){if(admin.tabs.TabCount!=4||admin.tabs.TabPages[2].Text!="Proveedores")return 24;}
+ File.Delete(path);File.Delete(path+".bak");Directory.Delete(Path.GetDirectoryName(path));Directory.Delete(Path.GetDirectoryName(otro));Directory.Delete(raiz);
  return rec.Items.All(i=>i.Stock==1)&&rec.Movimientos.Count==1?0:6;
  }catch{return 7;}
  }
