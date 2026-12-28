@@ -1,4 +1,4 @@
-﻿GALIA | Guía de la versión piloto 0.2.18 para Windows
+﻿GALIA | Guía de la versión piloto 0.2.19 para Windows
 
 Ejecute Instalar-GALIA.exe y abra GALIA Contabilidad desde el escritorio.
 Requiere .NET Framework 4.8. El instalador no tiene firma digital.
@@ -16,7 +16,7 @@ Uso interno para varias empresas en un perfil de Windows. Use Crear usuarios des
 
 GALIA conserva los libros en %LOCALAPPDATA%\CeibaHN\Datos para mantener compatibilidad con el piloto anterior.
 
-Actualizaciones por internet. Instale una vez la versión 0.2.18 o posterior con GALIA cerrado. Abra GALIA Contabilidad desde Inicio o el escritorio. Al abrir se consulta GitHub y se verifica la firma y el contenido antes de reemplazar la aplicación. Si falla la consulta se abre la versión disponible. Consulte %LOCALAPPDATA%\GALIA\actualizacion.log para errores. El programa anterior queda como GALIA.App.exe.anterior. La guía y el propio actualizador se renuevan al instalar un paquete completo. El instalador estándar desactiva el modo local de desarrollo.
+Actualizaciones por internet. Instale una vez la versión 0.2.19 o posterior con GALIA cerrado. Abra GALIA Contabilidad desde Inicio o el escritorio. Al abrir se consulta GitHub y se verifica la firma y el contenido antes de reemplazar la aplicación. Si falla la consulta se abre la versión disponible. Consulte %LOCALAPPDATA%\GALIA\actualizacion.log para errores. El programa anterior queda como GALIA.App.exe.anterior. La guía y el propio actualizador se renuevan al instalar un paquete completo. El instalador estándar desactiva el modo local de desarrollo.
 
 
 

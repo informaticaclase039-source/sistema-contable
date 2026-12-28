@@ -1,4 +1,4 @@
-﻿param([string]$Version="0.2.18")
+﻿param([string]$Version="0.2.19")
 $ErrorActionPreference="Stop"
 if($Version -notmatch '^0\.2\.\d+$'){throw 'Version incorrecta'}
 $csc="C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
@@ -8,7 +8,7 @@ $dir=Join-Path $PWD "salida"
 New-Item -ItemType Directory -Force $dir | Out-Null
 Copy-Item GALIA.ico,GALIA.manifest,Inicio.cs,GALIA.nsi,clave-publica.txt,ConfigurarLocal.nsi $dir
 foreach($file in 'GALIA.cs','Guia.txt'){
- (Get-Content $file -Raw -Encoding UTF8).Replace("0.2.18",$Version) | Set-Content "$dir\$file" -Encoding UTF8
+ (Get-Content $file -Raw -Encoding UTF8).Replace("0.2.19",$Version) | Set-Content "$dir\$file" -Encoding UTF8
 }
 Push-Location $dir
 try{

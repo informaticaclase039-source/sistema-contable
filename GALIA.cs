@@ -8,7 +8,7 @@ using System.Drawing.Printing;
 using System.Xml.Serialization;
 using System.Globalization;
 
-[assembly:System.Reflection.AssemblyVersion("0.2.18.0")] public class Item {
+[assembly:System.Reflection.AssemblyVersion("0.2.19.0")] public class Item {
  public string Codigo,Producto;
  public int Stock,Tasa;
  public decimal Costo,Precio;
@@ -327,18 +327,18 @@ class App:Form {
  TextRenderer.DrawText(g,"Configuración",nombre,new Rectangle(Px(53),Px(55),Px(130),Px(30)),menta,estilo);
  }
  };
- var cab=new Panel{Dock=DockStyle.Top,Height=88,BackColor=azul};
- cab.Paint+=(s,e)=>FondoOndas(cab,e.Graphics,true);
- TextoUI(cab,"GALIA   /   "+(string.IsNullOrWhiteSpace(d.Rubro)?"CONTABILIDAD":d.Rubro.ToUpperInvariant()),25,12,316,21,8,Color.FromArgb(109,244,211),true).BackColor=Color.Transparent;
- titulo=TextoUI(cab,"",22,30,316,46,19,Color.White,true);titulo.BackColor=Color.Transparent;
+ var cab=new Panel{Dock=DockStyle.Top,Height=78,BackColor=Color.White};
+ cab.Controls.Add(new Panel{Dock=DockStyle.Bottom,Height=1,BackColor=Color.FromArgb(221,229,237)});
+ TextoUI(cab,"GALIA   /   "+(string.IsNullOrWhiteSpace(d.Rubro)?"CONTABILIDAD":d.Rubro.ToUpperInvariant()),24,9,316,20,8,verde,true).BackColor=Color.Transparent;
+ titulo=TextoUI(cab,"",21,25,330,42,17,azul,true);titulo.BackColor=Color.Transparent;
  for(int i=0;i<2;i++){
- var tarjeta=new Panel{Left=cab.Width-360+i*174,Top=13,Width=164,Height=62,BackColor=azul,Anchor=AnchorStyles.Top|AnchorStyles.Right};
+ var tarjeta=new Panel{Left=cab.Width-360+i*174,Top=10,Width=164,Height=56,BackColor=fondo,Anchor=AnchorStyles.Top|AnchorStyles.Right};
  cab.Controls.Add(tarjeta);
- var acento=i==0?Color.FromArgb(97,242,201):Color.FromArgb(135,202,255);
+ var acento=i==0?verde:gris;
  tarjeta.Controls.Add(new Panel{Dock=DockStyle.Left,Width=3,BackColor=acento});
  TextoUI(tarjeta,i==0?"CAJA":"INVENTARIO",12,6,146,18,8,acento,true);
- var valor=TextoUI(tarjeta,"",10,23,152,32,12,Color.White,true);
- if(i==0)caja=valor;else{
+ var valor=TextoUI(tarjeta,"",10,21,152,29,12,azul,true);
+ if(i==0){caja=valor;if(d.Herramientas!=null&&!d.Herramientas.Split(',').Contains("Inventario"))tarjeta.Left+=174;}else{
  valorStock=valor;
  if(d.Herramientas!=null&&!d.Herramientas.Split(',').Contains("Inventario"))tarjeta.Visible=false;
  }
@@ -477,7 +477,7 @@ class App:Form {
  if(actual)using(var marca=new SolidBrush(Color.FromArgb(109,244,211)))e.Graphics.FillRectangle(marca,0,Px(6),Px(4),Px(32)); var color=actual?Color.White:Color.FromArgb(202,217,237);
  using(var glyph=new Font("Segoe MDL2 Assets",12))
  using(var font=new Font("Segoe UI",10,FontStyle.Bold)){
- TextRenderer.DrawText(e.Graphics,iconos[pos],glyph,new Point(Px(12),Px(13)),actual?Color.White:Color.FromArgb(103,220,199));
+ TextRenderer.DrawText(e.Graphics,iconos[pos],glyph,new Point(Px(12),Px(13)),actual?Color.White:Mezcla(Color.White,verde,38));
  TextRenderer.DrawText(e.Graphics,nombres[pos],font,new Point(Px(43),Px(11)),color);
  }
  };
@@ -522,7 +522,7 @@ class App:Form {
  TextoUI(encabezado,"Registro de productos",16,7,238,34,13,azul,true);
  var acciones=new FlowLayoutPanel{Dock=DockStyle.Top,Height=60,Padding=new Padding(15,6,0,0)};
  botones[0].Text="Registrar producto";botones[1].Text="Registrar compra";foreach(var btn in botones)btn.Size=btn.PreferredSize;
- botones[1].BackColor=Color.FromArgb(224,243,240);botones[1].ForeColor=verde;
+ botones[1].BackColor=Mezcla(Color.White,verde,10);botones[1].ForeColor=verde;
  acciones.Controls.AddRange(botones);
  tarjeta.Controls.Add(acciones);tarjeta.Controls.Add(campos);tarjeta.Controls.Add(encabezado);
  var busqueda=new Panel{Dock=DockStyle.Top,Height=66,BackColor=fondo};
@@ -556,7 +556,7 @@ class App:Form {
  }
  vistas[1].Controls.Add(tarjeta); tarjeta.SendToBack();
  var ajusteEntrada=vistas[1].Controls["ajusteEntrada"];
- var alternarEntrada=new Button{Name="alternarEntrada",FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand,BackColor=Color.FromArgb(224,243,240),ForeColor=verde,Width=202,Height=34,Font=new Font(fuente,FontStyle.Bold)};
+ var alternarEntrada=new Button{Name="alternarEntrada",FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand,BackColor=Mezcla(Color.White,verde,10),ForeColor=verde,Width=202,Height=34,Font=new Font(fuente,FontStyle.Bold)};
  alternarEntrada.FlatAppearance.BorderSize=0;
  Action<bool> mostrarRegistro=registro=>{
  ajusteEntrada.Visible=!registro;
@@ -601,12 +601,68 @@ class App:Form {
  Label total,resumen;
  static Font fuente=new Font("Segoe UI",10);
  static Color verde=Color.FromArgb(0,119,102);
+ void OrdenarEstacion(FlowLayoutPanel barra, int columnas=0){
+ var pagina=barra.Parent;
+ var campos=barra.Controls.OfType<TextBox>().ToArray();
+ var botones=barra.Controls.OfType<Button>().ToArray();
+ var pie=barra.Controls.OfType<Label>().LastOrDefault(x=>x.Text.Length>36);
+ var basePanel=new Panel{Dock=DockStyle.Top,BackColor=Color.White,Padding=new Padding(16,10,16,10)};
+ var botonesPanel=new FlowLayoutPanel{Dock=DockStyle.Top,Height=46,WrapContents=false};
+ float dpi;using(var g=Graphics.FromHwnd(IntPtr.Zero))dpi=g.DpiX;
+ foreach(Button b in botones){
+ bool principal=b.Text.StartsWith("Nuevo")||b.Text.StartsWith("Registrar")||b.Text=="Guardar";
+ bool rojo=b.Text=="Cancelar";
+ b.AutoSize=false;b.Padding=Padding.Empty;b.Font=new Font("Segoe UI",9.5f,FontStyle.Bold);
+ b.Size=new Size(Math.Max(84,(int)Math.Ceiling(TextRenderer.MeasureText(b.Text,b.Font).Width*96f/dpi)+26),36);
+ b.Margin=new Padding(0,5,8,5);
+ b.BackColor=principal?verde:rojo?Color.FromArgb(255,241,242):Color.FromArgb(240,244,249);
+ b.ForeColor=principal?Color.White:rojo?Color.Firebrick:azul;
+ b.FlatAppearance.MouseOverBackColor=principal?Mezcla(verde,azul,20):rojo?Color.MistyRose:Mezcla(Color.White,verde,15);
+ botonesPanel.Controls.Add(b);
+ }
+ int alto=20;
+ if(columnas>0){
+ int filas=(campos.Length+columnas-1)/columnas;
+ var rejilla=new TableLayoutPanel{ColumnCount=columnas,RowCount=filas,Height=filas*72,Dock=DockStyle.Top};
+ for(int k=0;k<columnas;k++)rejilla.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,columnas==4?new float[]{33,24,24,19}[k]:50));
+ for(int k=0;k<filas;k++)rejilla.RowStyles.Add(new RowStyle(SizeType.Percent,100f/filas));
+ for(int i=0;i<campos.Length;i++){
+ var t=campos[i];
+ var etiqueta=(Label)barra.Controls[barra.Controls.IndexOf(t)-1];
+ var bloque=new Panel{Dock=DockStyle.Fill,Margin=new Padding(0,0,12,10)};
+ etiqueta.AutoSize=false;etiqueta.Dock=DockStyle.Top;etiqueta.Height=26;etiqueta.ForeColor=gris;etiqueta.Font=new Font("Segoe UI",9,FontStyle.Bold);
+ if(etiqueta.Text=="L")etiqueta.Text="Importe (L)";
+ var borde=new Panel{Dock=DockStyle.Fill,BackColor=Color.FromArgb(245,248,251),Padding=new Padding(9,7,8,4)};
+ borde.Paint+=(s,e)=>ControlPaint.DrawBorder(e.Graphics,borde.ClientRectangle,t.Focused?verde:Color.FromArgb(216,225,236),ButtonBorderStyle.Solid);
+ t.Enter+=(s,e)=>borde.Invalidate();t.Leave+=(s,e)=>borde.Invalidate();
+ t.BorderStyle=BorderStyle.None;t.BackColor=borde.BackColor;t.ForeColor=azul;t.Dock=DockStyle.Fill;
+ borde.Controls.Add(t);bloque.Controls.Add(borde);bloque.Controls.Add(etiqueta);rejilla.Controls.Add(bloque,i%columnas,i/columnas);
+ }
+ basePanel.Controls.Add(rejilla);alto+=rejilla.Height;
+ }
+ if(pie!=null){
+ pie.AutoSize=false;pie.Dock=DockStyle.Top;pie.Height=30;pie.ForeColor=gris;pie.Font=new Font("Segoe UI",9);pie.AutoEllipsis=true;pie.TextAlign=ContentAlignment.MiddleLeft;
+ basePanel.Controls.Add(pie);pie.SendToBack();alto+=30;
+ }
+ foreach(Control c in barra.Controls.Cast<Control>().ToArray()){
+ c.Margin=new Padding(4,12,10,4);
+ if(c is TextBox)c.Width=200;
+ botonesPanel.Controls.Add(c);
+ }
+ if(botonesPanel.Controls.Count>0){
+ basePanel.Controls.Add(botonesPanel);botonesPanel.SendToBack();if(pie!=null)pie.SendToBack();alto+=46;
+ }
+ basePanel.Height=alto;
+ pagina.Controls.Remove(barra);barra.Dispose();
+ pagina.Controls.Add(new Panel{Dock=DockStyle.Top,Height=14,BackColor=fondo});
+ pagina.Controls.Add(basePanel);
+ }
  FlowLayoutPanel Pagina(string nombre,out DataGridView grid){
  var page=new TabPage(nombre){BackColor=fondo,Padding=new Padding(22,18,22,18)};
  tabs.TabPages.Add(page);
  var barra=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,Padding=new Padding(0,6,0,12)};
  grid=new DataGridView{Dock=DockStyle.Fill,ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,RowHeadersVisible=false,BackgroundColor=Color.White,BorderStyle=BorderStyle.None,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill,SelectionMode=DataGridViewSelectionMode.FullRowSelect,MultiSelect=false,ColumnHeadersHeight=38,EnableHeadersVisualStyles=false};
- grid.RowTemplate.Height=40;grid.ColumnHeadersHeight=42;
+ grid.RowTemplate.Height=42;grid.ColumnHeadersHeight=40;
  grid.CellBorderStyle=DataGridViewCellBorderStyle.SingleHorizontal;grid.GridColor=fondo;
  grid.ColumnHeadersBorderStyle=DataGridViewHeaderBorderStyle.None;
  grid.ColumnHeadersDefaultCellStyle.Font=new Font("Segoe UI",9,FontStyle.Bold);
@@ -618,6 +674,11 @@ class App:Form {
  grid.AllowUserToResizeRows=false;
  grid.DataBindingComplete+=(sender,args)=>{
  foreach(DataGridViewColumn col in ((DataGridView)sender).Columns){
+ if(nombre=="Diario"){
+ col.FillWeight=new float[]{60,127,150,158,100,100}[col.Index];
+ if(col.Index==0)col.HeaderCell.Style.Padding=Padding.Empty;
+ if(col.ValueType==typeof(DateTime))col.DefaultCellStyle.Format="dd/MM/yy HH:mm";
+ }
  if(col.ValueType==typeof(decimal)||col.ValueType==typeof(int)){
  col.DefaultCellStyle.Alignment=DataGridViewContentAlignment.MiddleRight;
  col.HeaderCell.Style.Alignment=DataGridViewContentAlignment.MiddleRight;
@@ -626,9 +687,9 @@ class App:Form {
  };
  grid.DefaultCellStyle.Padding=new Padding(6,0,6,0);
  grid.DefaultCellStyle.SelectionForeColor=verde;
- grid.ColumnHeadersDefaultCellStyle.BackColor=Mezcla(Color.White,verde,15);
+ grid.ColumnHeadersDefaultCellStyle.BackColor=Color.FromArgb(226,233,242);
  grid.AlternatingRowsDefaultCellStyle.BackColor=Color.FromArgb(248,250,253);
- grid.DefaultCellStyle.SelectionBackColor=Mezcla(Color.White,verde,12);
+ grid.DefaultCellStyle.SelectionBackColor=Mezcla(Color.White,verde,9);
  page.Controls.Add(grid);page.Controls.Add(barra);return barra;
  }
  static Label Rotulo(Control p,string s){
@@ -690,9 +751,9 @@ class App:Form {
  operador=activo==null?"Prueba":activo.Nombre;
  d=Datos.Leer(file);
  verde=Tema(d.Rubro).Acento;
- azul=Mezcla(verde,Color.FromArgb(12,20,37),62);
- fondo=Mezcla(Color.White,verde,6);
- Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);Text="GALIA 0.2.18 | Piloto · Sin emisión fiscal · RTN "+d.RTN;Font=fuente;Size=new Size(1150,730);MinimumSize=new Size(920,640);StartPosition=FormStartPosition.CenterScreen;
+ azul=Mezcla(verde,Color.FromArgb(16,29,49),90);
+ fondo=Color.FromArgb(241,245,249);
+ Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);Text="GALIA 0.2.19 | Piloto · Sin emisión fiscal · RTN "+d.RTN;Font=fuente;Size=new Size(1150,730);MinimumSize=new Size(920,640);StartPosition=FormStartPosition.CenterScreen;
  Controls.Add(tabs);
  Cabecera(activo);
  var v=Pagina("Ventas",out carrito);
@@ -812,7 +873,12 @@ class App:Form {
  Boton(config,"Crear respaldo",()=>{using(var s=new SaveFileDialog{Filter="Libros XML|*.xml",FileName="GALIA-"+d.RTN+"-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".xml"})if(s.ShowDialog()==DialogResult.OK)File.Copy(file,s.FileName,false);});
  Rotulo(config,"Uso interno · No emite facturas fiscales. Datos locales en "+file);
  }else{tabs.TabPages.RemoveAt(4);}
- DirectorioUI(false);DirectorioUI(true);Operaciones();Preferencias(activo);AplicarHerramientas();InicioSector();
+ DirectorioUI(false);DirectorioUI(true);Operaciones();Preferencias(activo);AplicarHerramientas();
+ foreach(TabPage seccion in tabs.TabPages){
+ var herramientasUI=seccion.Controls.OfType<FlowLayoutPanel>().FirstOrDefault();
+ if(herramientasUI!=null&&seccion.Text!="Configuración")OrdenarEstacion(herramientasUI,seccion.Text=="Diario"?4:seccion.Text=="Empresa y respaldo"?2:0);
+ }
+ InicioSector();
  tabs.SelectedIndex=0;Navegacion();Actualizar();if(d.Empresa==""&&tabs.TabPages.Cast<TabPage>().Any(x=>x.Text=="Empresa y respaldo"))tabs.SelectedTab=tabs.TabPages.Cast<TabPage>().First(x=>x.Text=="Empresa y respaldo");
  tabs.SelectedIndexChanged+=(s,e)=>{if(tabs.SelectedTab!=null&&tabs.SelectedTab.Text=="Ventas")scan.Focus();};escalaUI=EscalarVentana(this);
  }
@@ -1010,6 +1076,13 @@ class App:Form {
  if(MessageBox.Show(cesta.Count>0?"Hay una venta sin cobrar. ¿Descartarla y cerrar sesión?":"¿Cerrar sesión y volver al inicio?","GALIA",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
  salirSesion=true;Close();
  });
+ foreach(var boton in columnas.Controls.OfType<Panel>().SelectMany(x=>x.Controls.OfType<FlowLayoutPanel>()).SelectMany(x=>x.Controls.OfType<Button>())){
+ boton.Padding=new Padding(9,3,9,3);boton.Font=new Font("Segoe UI",9.5f,FontStyle.Bold);
+ if(boton.Text=="Crear usuario"||boton.Text=="Generar mi código")continue;
+ boton.ForeColor=boton.Text=="Cerrar sesión"?Color.Firebrick:azul;
+ boton.BackColor=boton.Text=="Cerrar sesión"?Color.MistyRose:fondo;
+ }
+ foreach(var listaCuentas in usuarios.Controls.OfType<ListBox>())listaCuentas.Anchor=AnchorStyles.Left|AnchorStyles.Right|AnchorStyles.Top;
  columnas.Resize+=(s,e)=>{foreach(Control c in columnas.Controls)c.Width=Math.Max(610,columnas.ClientSize.Width-22);};
  }
  Action<int> seleccionarSeccion; Action actualizarSeccion;
@@ -1463,12 +1536,24 @@ class App:Form {
  if(tabla.Columns.Count==0)return;
  tabla.Columns["Id"].Visible=false;
  tabla.Columns["Fecha"].DefaultCellStyle.Format="dd/MM/yyyy HH:mm";
- tabla.Columns["Fecha"].FillWeight=155;
+ tabla.Columns["Fecha"].FillWeight=184;
+ tabla.Columns["Estado"].FillWeight=130;
+ tabla.Columns["Unidades"].HeaderText="Uds.";
+ tabla.Columns["Unidades"].FillWeight=62;
  tabla.Columns["Detalle"].FillWeight=160;
  tabla.Columns["Importe"].DefaultCellStyle.Format="N2";
  tabla.Columns["Contacto"].Visible=tipo!="Producción"&&tipo!="Mantenimiento";
  tabla.Columns["Producto"].Visible=tabla.Columns["Unidades"].Visible=ConProducto(tipo);
  };
+ tabla.CellFormatting+=(s,e)=>{
+ if(e.ColumnIndex<0||tabla.Columns[e.ColumnIndex].Name!="Estado")return;
+ var estadoFila=Convert.ToString(e.Value);
+ var tinta=estadoFila=="Completado"?Color.FromArgb(16,112,76):estadoFila=="Cancelado"?Color.Firebrick:Color.FromArgb(140,83,12);
+ e.CellStyle.ForeColor=e.CellStyle.SelectionForeColor=tinta;
+ e.CellStyle.BackColor=e.CellStyle.SelectionBackColor=Mezcla(Color.White,tinta,9);
+ e.CellStyle.Alignment=DataGridViewContentAlignment.MiddleCenter;
+ };
+ tabla.Paint+=(s,e)=>{if(tabla.Rows.Count==0)TextRenderer.DrawText(e.Graphics,"Sin registros para mostrar",fuente,new Rectangle(0,Px(65),tabla.Width,Px(40)),gris,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);};
  Boton(barra,"Nuevo registro",()=>{NuevaTarea(tipo,campo);refrescar();});
  Action<string> estado=valor=>{
  if(tabla.CurrentRow==null)throw new Exception("Seleccione un registro.");
