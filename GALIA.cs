@@ -8,7 +8,7 @@ using System.Drawing.Printing;
 using System.Xml.Serialization;
 using System.Globalization;
 
-[assembly:System.Reflection.AssemblyVersion("0.2.16.0")] public class Item {
+[assembly:System.Reflection.AssemblyVersion("0.2.17.0")] public class Item {
  public string Codigo,Producto;
  public int Stock,Tasa;
  public decimal Costo,Precio;
@@ -674,7 +674,7 @@ class App:Form {
  verde=Tema(d.Rubro).Acento;
  azul=Mezcla(verde,Color.FromArgb(12,20,37),62);
  fondo=Mezcla(Color.White,verde,6);
- Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);Text="GALIA 0.2.16 | Piloto · Sin emisión fiscal · RTN "+d.RTN;Font=fuente;Size=new Size(1150,730);MinimumSize=new Size(920,640);StartPosition=FormStartPosition.CenterScreen;
+ Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);Text="GALIA 0.2.17 | Piloto · Sin emisión fiscal · RTN "+d.RTN;Font=fuente;Size=new Size(1150,730);MinimumSize=new Size(920,640);StartPosition=FormStartPosition.CenterScreen;
  Controls.Add(tabs);
  Cabecera(activo);
  var v=Pagina("Ventas",out carrito);
@@ -1584,6 +1584,32 @@ class App:Form {
  g.DrawString("Contabilidad empresarial",sub,Brushes.LightSteelBlue,98,73);
  }
  }
+ static string ArchivarEmpresa(string raiz,string ruta,Usuario administrador){
+ if(administrador==null||!administrador.Administrador)throw new Exception("Solo un administrador puede eliminar empresas.");
+ string carpeta=Path.Combine(raiz,"Eliminadas",DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N"));
+ Directory.CreateDirectory(carpeta);
+ string destino=Path.Combine(carpeta,"libros.xml");
+ bool respaldo=File.Exists(ruta+".bak");
+ if(respaldo)File.Move(ruta+".bak",destino+".bak");
+ try{File.Move(ruta,destino);}
+ catch{if(respaldo)File.Move(destino+".bak",ruta+".bak");throw;}
+ return destino;
+ }
+ static string EliminarEmpresa(string ruta){
+ FileStream bloqueo;
+ try{bloqueo=File.Open(ruta+".lock",FileMode.OpenOrCreate,FileAccess.Write,FileShare.None);}
+ catch(IOException){throw new Exception("No se pudo bloquear la empresa. Si está abierta, ciérrela e intente de nuevo.");}
+ using(bloqueo){
+ var datos=Datos.Leer(ruta);
+ if(datos.Usuarios.Count==0)throw new Exception("Abra la empresa y configure su administrador antes de eliminarla.");
+ var administrador=Acceso(datos,false);
+ if(administrador==null)return null;
+ if(!administrador.Administrador)throw new Exception("Solo un administrador puede eliminar empresas.");
+ string mensaje="¿Eliminar la empresa "+datos.Empresa+" (RTN "+datos.RTN+")?\n\nSe quitará de la lista. Sus usuarios y datos se conservarán en un respaldo local.";
+ if(MessageBox.Show(mensaje,"GALIA | Eliminar empresa",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return null;
+ return ArchivarEmpresa(dir,ruta,administrador);
+ }
+ }
  static bool ElegirEmpresa(IntPtr anterior){
  using(var lista=Empresas(dir)){
  if(lista.Rows.Count==0){EnEscalaOriginal(anterior,()=>file=NuevaEmpresa());return file!=null;}
@@ -1663,15 +1689,28 @@ class App:Form {
  MessageBox.Show("Usuario creado para "+datos.Empresa+".","GALIA");
  }
  }));
+ Action filtrar=null;
+ Boton(acciones,"Eliminar empresa",()=>EnEscalaOriginal(anterior,()=>{
+ var fila=lista.CurrentRow;
+ if(fila==null||!fila.Visible||!fila.Selected)throw new Exception("Seleccione una empresa.");
+ string destino=EliminarEmpresa((string)fila.Tag);
+ if(destino==null)return;
+ lista.Rows.Remove(fila);filtrar();
+ MessageBox.Show("Empresa eliminada de la lista. Respaldo guardado en\n"+destino,"GALIA");
+ }));
  foreach(Button btn in acciones.Controls){
  btn.AutoSize=false;btn.Size=new Size(168,46);btn.BackColor=Color.White;btn.ForeColor=azul;
  btn.FlatAppearance.BorderSize=1;btn.FlatAppearance.BorderColor=Color.FromArgb(205,218,233);
  btn.FlatAppearance.MouseOverBackColor=claro;btn.Padding=Padding.Empty;
+ if(btn==acciones.Controls[2]){
+ btn.ForeColor=Color.Firebrick;btn.FlatAppearance.BorderColor=Color.FromArgb(229,177,177);
+ btn.FlatAppearance.MouseOverBackColor=Color.MistyRose;
+ }
  }
  f.Controls.Add(abrir);f.AcceptButton=abrir;
  lista.CellDoubleClick+=(s,e)=>{if(e.RowIndex>=0)abrir.PerformClick();};
  lista.KeyDown+=(s,e)=>{if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true;abrir.PerformClick();}};
- Action filtrar=()=>{
+ filtrar=()=>{
  string q=buscar.Text.Trim();
  lista.CurrentCell=null;
  DataGridViewRow primera=null;int n=0;
@@ -1680,8 +1719,8 @@ class App:Form {
  if(fila.Visible){if(primera==null)primera=fila;n++;}
  }
  if(primera!=null)lista.CurrentCell=primera.Cells[0];
- abrir.Enabled=acciones.Controls[1].Enabled=n>0;
- estado.Text=n==0?"Sin coincidencias. Prueba con otro término.":n==1?"1 empresa disponible":n+" empresas disponibles";
+ abrir.Enabled=acciones.Controls[1].Enabled=acciones.Controls[2].Enabled=n>0;
+ estado.Text=lista.Rows.Count==0?"No hay empresas. Seleccione Crear empresa para comenzar.":n==0?"Sin coincidencias. Prueba con otro término.":n==1?"1 empresa disponible":n+" empresas disponibles";
  };
  buscar.TextChanged+=(s,e)=>filtrar();
  f.Shown+=(s,e)=>{filtrar();lista.Focus();};
@@ -1780,7 +1819,13 @@ ui.filtro.Text="0015";if(ui.productos.Rows.Count!=1)return 21;ui.filtro.Clear();
  }
  rec.Herramientas="Proveedores";rec.Guardar(path);
  using(var admin=new App()){if(admin.tabs.TabCount!=4||admin.tabs.TabPages[2].Text!="Proveedores")return 24;}
- File.Delete(path);File.Delete(path+".bak");Directory.Delete(Path.GetDirectoryName(path));Directory.Delete(Path.GetDirectoryName(otro));Directory.Delete(raiz);
+ try{ArchivarEmpresa(raiz,path,new Usuario());return 38;}catch(Exception ex){if(!ex.Message.Contains("administrador"))return 39;}
+ if(!File.Exists(path))return 40;
+ string copia=ArchivarEmpresa(raiz,path,registro);
+ if(File.Exists(path)||!File.Exists(copia+".bak")||Datos.Leer(copia).RTN!=rec.RTN)return 41;
+ using(var vacia=Empresas(raiz)){if(vacia.Rows.Count!=0)return 42;}
+ File.Delete(copia);File.Delete(copia+".bak");Directory.Delete(Path.GetDirectoryName(copia));Directory.Delete(Path.Combine(raiz,"Eliminadas"));
+ Directory.Delete(Path.GetDirectoryName(path));Directory.Delete(Path.GetDirectoryName(otro));Directory.Delete(raiz);
  return rec.Items.All(i=>i.Stock==1)&&rec.Movimientos.Count==1?0:6;
  }catch{return 7;}
  }
