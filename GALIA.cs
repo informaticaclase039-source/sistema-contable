@@ -8,7 +8,7 @@ using System.Drawing.Printing;
 using System.Xml.Serialization;
 using System.Globalization;
 
-[assembly:System.Reflection.AssemblyVersion("0.2.17.0")] public class Item {
+[assembly:System.Reflection.AssemblyVersion("0.2.18.0")] public class Item {
  public string Codigo,Producto;
  public int Stock,Tasa;
  public decimal Costo,Precio;
@@ -48,6 +48,24 @@ public class Usuario {
  public string Nombre;
  public bool Administrador,Desactivado;
  public byte[] Sal,Huella;
+ public byte[] Recuperacion;
+ public static string CodigoNuevo(){
+ var bytes=new byte[20];
+ using(var rng=System.Security.Cryptography.RandomNumberGenerator.Create())rng.GetBytes(bytes);
+ string valor=BitConverter.ToString(bytes).Replace("-","");
+ return string.Join("-",Enumerable.Range(0,5).Select(i=>valor.Substring(i*8,8)));
+ }
+ public static byte[] HuellaCodigo(string codigo){
+ string limpio=codigo.Trim().Replace("-","").Replace(" ","").ToUpperInvariant();
+ if(!System.Text.RegularExpressions.Regex.IsMatch(limpio,@"\A[A-F0-9]{40}\z"))return null;
+ using(var sha=System.Security.Cryptography.SHA256.Create())return sha.ComputeHash(System.Text.Encoding.ASCII.GetBytes(limpio));
+ }
+ public bool AceptaCodigo(byte[] valor){
+ if(Desactivado||Recuperacion==null||valor==null||valor.Length!=Recuperacion.Length)return false;
+ int diferencia=0;
+ for(int i=0;i<valor.Length;i++)diferencia|=Recuperacion[i]^valor[i];
+ return diferencia==0;
+ }
  static byte[] Derivar(string clave,byte[] sal){
  using(var k=new System.Security.Cryptography.Rfc2898DeriveBytes(clave,sal,600000,System.Security.Cryptography.HashAlgorithmName.SHA256))return k.GetBytes(32);
  }
@@ -674,7 +692,7 @@ class App:Form {
  verde=Tema(d.Rubro).Acento;
  azul=Mezcla(verde,Color.FromArgb(12,20,37),62);
  fondo=Mezcla(Color.White,verde,6);
- Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);Text="GALIA 0.2.17 | Piloto · Sin emisión fiscal · RTN "+d.RTN;Font=fuente;Size=new Size(1150,730);MinimumSize=new Size(920,640);StartPosition=FormStartPosition.CenterScreen;
+ Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);Text="GALIA 0.2.18 | Piloto · Sin emisión fiscal · RTN "+d.RTN;Font=fuente;Size=new Size(1150,730);MinimumSize=new Size(920,640);StartPosition=FormStartPosition.CenterScreen;
  Controls.Add(tabs);
  Cabecera(activo);
  var v=Pagina("Ventas",out carrito);
@@ -845,6 +863,64 @@ class App:Form {
  tabla.Paint+=(s,e)=>{if(tabla.Rows.Count==0)TextRenderer.DrawText(e.Graphics,buscar.Text.Length>0?"Sin coincidencias.":"Agrega tu primer "+tipo+" para comenzar.",fuente,new Rectangle(0,55,tabla.Width,64),gris,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);};
  listar();
  }
+ static void MostrarCodigo(string usuario,string codigo){
+ FlowLayoutPanel panel;
+ using(var f=Dialogo("Código de recuperación",290,out panel)){
+ var info=Rotulo(panel,"Cuenta de "+usuario+"\nGuarda este código en un lugar privado. Solo se muestra ahora.");
+ panel.SetFlowBreak(info,true);
+ var caja=new TextBox{Text=codigo,ReadOnly=true,Width=455,Font=new Font("Consolas",11),Margin=new Padding(6,14,3,14)};
+ panel.Controls.Add(caja);panel.SetFlowBreak(caja,true);
+ Boton(panel,"Ya guardé el código",()=>f.DialogResult=DialogResult.OK);
+ EscalarVentana(f);f.ShowDialog();
+ }
+ }
+ void GenerarCodigo(string cuenta,string destino){
+ FlowLayoutPanel panel;
+ using(var f=Dialogo("Generar código de recuperación",300,out panel)){
+ var info=Rotulo(panel,"Para "+destino+" · El código anterior quedará invalidado.\nConfirma tu contraseña para continuar.");
+ panel.SetFlowBreak(info,true);
+ var clave=Fila(panel,"Tu contraseña",true);
+ Boton(panel,"Generar código",()=>{
+ var actual=d.Buscar(cuenta);var receptor=d.Buscar(destino);
+ if(actual==null||actual.Desactivado||!actual.Verificar(clave.Text))throw new Exception("Contraseña incorrecta.");
+ if(receptor==null||receptor.Desactivado|| (actual!=receptor&&(!actual.Administrador||receptor.Administrador)))throw new Exception("Selecciona tu cuenta o un operador activo.");
+ string codigo=Usuario.CodigoNuevo();
+ Confirmar(()=>receptor.Recuperacion=Usuario.HuellaCodigo(codigo));
+ f.DialogResult=DialogResult.OK;MostrarCodigo(destino,codigo);
+ });
+ MostrarDialogo(f,this);
+ }
+ }
+ static Usuario Restablecer(Datos datos,string ruta,string codigo,string clave){
+ var huella=Usuario.HuellaCodigo(codigo);
+ var anterior=datos.Usuarios.SingleOrDefault(u=>u.AceptaCodigo(huella));
+ if(anterior==null)throw new Exception("El código no es válido para esta empresa o ya se utilizó.");
+ var nuevo=Usuario.Crear(anterior.Nombre,clave,anterior.Administrador);
+ int pos=datos.Usuarios.IndexOf(anterior);
+ datos.Usuarios[pos]=nuevo;
+ try{datos.Guardar(ruta);}catch{datos.Usuarios[pos]=anterior;throw;}
+ return nuevo;
+ }
+ static string Recuperar(Datos datos,string ruta){
+ FlowLayoutPanel panel;
+ using(var f=Dialogo("Recuperar usuario y contraseña",385,out panel)){
+ var info=Rotulo(panel,"Empresa · "+datos.Empresa+"\nUsa el código personal generado en Configuración.\nSi eres operador y no lo tienes, solicítalo al administrador.");
+ panel.SetFlowBreak(info,true);
+ var codigo=Fila(panel,"Código personal",true);
+ var clave=Fila(panel,"Nueva contraseña",true);
+ var repetir=Fila(panel,"Confirmar contraseña",true);
+ var ayuda=Rotulo(panel,"Usa al menos 10 caracteres. El código se consumirá al guardar.");
+ panel.SetFlowBreak(ayuda,true);
+ string nombre=null;
+ Boton(panel,"Cancelar",()=>f.DialogResult=DialogResult.Cancel);
+ Boton(panel,"Restablecer contraseña",()=>{
+ if(clave.Text!=repetir.Text)throw new Exception("Las contraseñas no coinciden.");
+ nombre=Restablecer(datos,ruta,Req(codigo),clave.Text).Nombre;
+ f.DialogResult=DialogResult.OK;
+ });
+ EscalarVentana(f);return f.ShowDialog()==DialogResult.OK?nombre:null;
+ }
+ }
  void CambiarClave(string cuenta){
  FlowLayoutPanel panel;
  using(var f=Dialogo("Cambiar mi contraseña",290,out panel)){
@@ -876,7 +952,7 @@ class App:Form {
  string cuenta=activo==null?"Prueba":activo.Nombre;
  var pagina=new TabPage("Configuración"){BackColor=fondo,AutoScroll=false,Padding=new Padding(18)};
  tabs.TabPages.Add(pagina);
- var columnas=new Panel{Dock=DockStyle.Fill,AutoScroll=false};int y=0;
+ var columnas=new Panel{Dock=DockStyle.Fill,AutoScroll=true};int y=0;
  pagina.Controls.Add(columnas);
  Func<string,int,Panel> tarjeta=(texto,alto)=>{
  var panel=new Panel{Left=0,Top=y,Width=610,Height=alto,BackColor=Color.White,Margin=new Padding(0,0,0,12)};
@@ -907,6 +983,15 @@ class App:Form {
  });
  }
  Boton(acciones,"Cambiar mi contraseña",()=>CambiarClave(cuenta));
+ var seguridad=tarjeta("Recuperación de acceso",128);
+ TextoUI(seguridad,"Guarda un código para recuperar tu usuario y cambiar tu contraseña.",16,39,580,25,10,gris);
+ var codigos=new FlowLayoutPanel{Left=13,Top=68,Width=585,Height=54};seguridad.Controls.Add(codigos);
+ Boton(codigos,"Generar mi código",()=>GenerarCodigo(cuenta,cuenta));
+ if(admin)Boton(codigos,"Código para operador",()=>{
+ var lista=usuarios.Controls.OfType<ListBox>().Single();
+ if(lista.SelectedIndex<0||d.Usuarios[lista.SelectedIndex].Administrador)throw new Exception("Selecciona un operador en Cuentas de usuario.");
+ GenerarCodigo(cuenta,d.Usuarios[lista.SelectedIndex].Nombre);
+ });
  var actualizaciones=tarjeta("Actualizaciones",120);
  var version=typeof(App).Assembly.GetName().Version;
  var estado=TextoUI(actualizaciones,"Versión instalada  "+version.ToString(3),16,39,582,27,10,gris);
@@ -1184,15 +1269,15 @@ class App:Form {
  caja.Click+=(s,e)=>campo.Focus();icono.Click+=(s,e)=>campo.Focus();
  return campo;
  }
- static Usuario Acceso(Datos datos,bool crear){
+ static Usuario Acceso(Datos datos,bool crear,string ruta=null){
  var anterior=EscalaSelector(new IntPtr(-2));
- try{return FormularioAcceso(datos,crear);}finally{if(anterior!=IntPtr.Zero)EscalaSelector(anterior);}
+ try{return FormularioAcceso(datos,crear,ruta);}finally{if(anterior!=IntPtr.Zero)EscalaSelector(anterior);}
  }
- static Usuario FormularioAcceso(Datos datos,bool crear){
+ static Usuario FormularioAcceso(Datos datos,bool crear,string ruta=null){
  bool primero=datos.Usuarios.Count==0;
  crear=crear||primero;
  string titulo=primero?"Crear administrador":crear?"Crear usuario":"Iniciar sesión";
- int pie=crear?508:390;
+ int pie=crear?508:ruta==null?390:426;
  using(var f=new Form{Text="GALIA  |  "+titulo,Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath),AutoScaleMode=AutoScaleMode.None,ClientSize=new Size(474,pie+86),StartPosition=FormStartPosition.CenterScreen,Font=fuente,BackColor=fondo,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false}){
  var banda=new Panel{Width=474,Height=110,BackColor=azul};
  banda.Paint+=Portada;f.Controls.Add(banda);
@@ -1202,6 +1287,16 @@ class App:Form {
  rtn.TextAlign=ContentAlignment.MiddleRight;
  var nombre=CampoAcceso(f,"Usuario",205,false,0);
  var clave=CampoAcceso(f,"Contraseña",293,true,1);
+ if(!crear&&ruta!=null){
+ var enlace=new LinkLabel{Text="¿Olvidaste tu usuario o contraseña?",Left=34,Top=379,Width=406,Height=38,LinkColor=verde,TextAlign=ContentAlignment.MiddleRight,TabIndex=2};
+ enlace.LinkClicked+=(s,e)=>Intentar(()=>{
+ string recuperado=Recuperar(datos,ruta);
+ if(recuperado==null)return;
+ nombre.Text=recuperado;clave.Clear();clave.Focus();
+ MessageBox.Show("Tu usuario es "+recuperado+". Ingresa con tu nueva contraseña.","GALIA");
+ });
+ f.Controls.Add(enlace);
+ }
  var repetir=crear?CampoAcceso(f,"Confirmar contraseña",378,true,2):null;
  var admin=new CheckBox{Text="Administrador",AutoSize=true,Left=301,Top=467,ForeColor=azul,TabIndex=3};
  if(crear){
@@ -1779,6 +1874,18 @@ class App:Form {
  var fila=tabla.Rows.Cast<DataGridViewRow>().Single(z=>(string)z.Tag==path);
  if((string)fila.Cells[0].Value!="Prueba"||(string)fila.Cells[1].Value!=datos.RTN||(string)fila.Cells[2].Value!="Copán"||(string)fila.Cells[3].Value!="0000-0000")return 17;
  }
+ var ensayo=Datos.Leer(otro);
+ var operadorPrueba=Usuario.Crear("Operador","contraseña de prueba",false);
+ string token=Usuario.CodigoNuevo();
+ operadorPrueba.Recuperacion=Usuario.HuellaCodigo(token);
+ ensayo.Usuarios.Add(operadorPrueba);ensayo.Guardar(otro);
+ if(File.ReadAllText(otro).Contains(token)||operadorPrueba.AceptaCodigo(Usuario.HuellaCodigo(Usuario.CodigoNuevo())))return 43;
+ operadorPrueba.Desactivado=true;
+ if(operadorPrueba.AceptaCodigo(Usuario.HuellaCodigo(token)))return 44;
+ var cambio=Restablecer(Datos.Leer(otro),otro,token.ToLowerInvariant(),"contraseña nueva");
+ if(cambio.Nombre!="Operador"||cambio.Administrador||!cambio.Verificar("contraseña nueva"))return 45;
+ if(Datos.Leer(otro).Buscar("Operador").AceptaCodigo(Usuario.HuellaCodigo(token)))return 46;
+ File.Delete(otro+".bak");
  File.Delete(otro);var rec=Datos.Leer(path);file=path;using(var ui=new App()){var handle=ui.Handle;foreach(TabPage page in ui.tabs.TabPages){ui.tabs.SelectedTab=page;var h=page.Handle;}var c=ui.Controls.Find("costo",true)[0];var r=ui.Controls.Find("recargo",true)[0];var pr=(TextBox)ui.Controls.Find("precio",true)[0];var t=(ComboBox)ui.Controls.Find("tasa",true)[0];var f=ui.Controls.Find("final",true)[0];
 c.Text="100";r.Text="30";t.SelectedIndex=0;
 if(!pr.ReadOnly||pr.Text!="130.00"||!f.Text.EndsWith(149.50m.ToString("N2")))return 10;
@@ -1835,9 +1942,13 @@ ui.filtro.Text="0015";if(ui.productos.Rows.Count!=1)return 21;ui.filtro.Clear();
  using(var bloqueo=File.Open(file+".lock",FileMode.OpenOrCreate,FileAccess.Write,FileShare.None)){
  if(!File.Exists(file))throw new IOException("No se encontró el libro seleccionado.");
  var datos=Datos.Leer(file);
- var activo=Acceso(datos,false);
+ var activo=Acceso(datos,false,file);
  if(activo==null)return 0;
  if(datos.Usuarios.Count==0){datos.Usuarios.Add(activo);datos.Guardar(file);}
+ if(activo.Recuperacion==null&&MessageBox.Show("¿Generar ahora un código personal para recuperar tu usuario y contraseña? También puedes hacerlo después en Configuración.","GALIA | Recuperación de acceso",MessageBoxButtons.YesNo,MessageBoxIcon.Question)==DialogResult.Yes){
+ string codigo=Usuario.CodigoNuevo();activo.Recuperacion=Usuario.HuellaCodigo(codigo);
+ datos.Guardar(file);MostrarCodigo(activo.Nombre,codigo);
+ }
  using(var app=new App(activo)){Application.Run(app);if(!app.salirSesion)break;}}}
  }catch(Exception e){MessageBox.Show(e.Message,"GALIA | Compruebe si ya está abierto");return 1;}
  return 0;

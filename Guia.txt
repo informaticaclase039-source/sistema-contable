@@ -1,4 +1,4 @@
-﻿GALIA | Guía de la versión piloto 0.2.17 para Windows
+﻿GALIA | Guía de la versión piloto 0.2.18 para Windows
 
 Ejecute Instalar-GALIA.exe y abra GALIA Contabilidad desde el escritorio.
 Requiere .NET Framework 4.8. El instalador no tiene firma digital.
@@ -16,7 +16,7 @@ Uso interno para varias empresas en un perfil de Windows. Use Crear usuarios des
 
 GALIA conserva los libros en %LOCALAPPDATA%\CeibaHN\Datos para mantener compatibilidad con el piloto anterior.
 
-Actualizaciones por internet. Instale una vez la versión 0.2.17 o posterior con GALIA cerrado. Abra GALIA Contabilidad desde Inicio o el escritorio. Al abrir se consulta GitHub y se verifica la firma y el contenido antes de reemplazar la aplicación. Si falla la consulta se abre la versión disponible. Consulte %LOCALAPPDATA%\GALIA\actualizacion.log para errores. El programa anterior queda como GALIA.App.exe.anterior. La guía y el propio actualizador se renuevan al instalar un paquete completo. El instalador estándar desactiva el modo local de desarrollo.
+Actualizaciones por internet. Instale una vez la versión 0.2.18 o posterior con GALIA cerrado. Abra GALIA Contabilidad desde Inicio o el escritorio. Al abrir se consulta GitHub y se verifica la firma y el contenido antes de reemplazar la aplicación. Si falla la consulta se abre la versión disponible. Consulte %LOCALAPPDATA%\GALIA\actualizacion.log para errores. El programa anterior queda como GALIA.App.exe.anterior. La guía y el propio actualizador se renuevan al instalar un paquete completo. El instalador estándar desactiva el modo local de desarrollo.
 
 
 
@@ -38,3 +38,8 @@ En Empresa y respaldo, el administrador puede seleccionar el rubro y pulsar Suge
 Citas, Reservas, Proyectos, Órdenes, Producción, Compras, Entregas, Cotizaciones y Mantenimiento permiten registrar y seguir pendientes. Los importes son previstos. Registre por separado los movimientos reales de inventario y contabilidad. Reposición muestra existencias bajo el límite elegido o iguales a él. Cobranza permite consultar saldos y registrar abonos.
 Inicio por sector. Las empresas con rubro asignado muestran indicadores de las herramientas activas. Pulse una tarjeta para abrir el módulo. En la agenda, haga doble clic en una fila para abrir su herramienta. Los pendientes vencidos aparecen en rojo.
 Eliminar empresa. En el selector elija una empresa cerrada, pulse Eliminar empresa, inicie sesión como administrador y confirme el nombre y el RTN. El libro y su copia anterior, si existe, se trasladan a una carpeta única en %LOCALAPPDATA%\CeibaHN\Datos\Eliminadas. Para recuperar una empresa con RTN de 14 dígitos, cierre GALIA y copie libros.xml a Datos\<RTN> únicamente si no existe otro libro con ese RTN. Conserve el respaldo original.
+
+Recuperar usuario y contraseña
+Al entrar en la empresa, genera tu código personal y guárdalo en privado fuera de GALIA. También puedes hacerlo en Configuración > Recuperación de acceso > Generar mi código. Cada código reemplaza al anterior y sirve una sola vez en esa empresa. Cambiar la contraseña también lo invalida.
+Para recuperar el acceso, abre la empresa y pulsa ¿Olvidaste tu usuario o contraseña? Introduce el código y confirma tu nueva contraseña de al menos 10 caracteres. GALIA te mostrará tu usuario. Inicia sesión y genera un código nuevo.
+Si un operador pierde el código, un administrador puede seleccionar su cuenta en Configuración y pulsar Código para operador. Verifica su identidad y entrégale el código en privado. Los administradores necesitan su propio código previamente generado. El RTN no permite restablecer el acceso.
